@@ -72,7 +72,8 @@ create table part_types (
   last_op_id uuid,
   name text not null
 );
-create unique index part_types_owner_name_key on part_types (owner_id, lower(name));
+-- Partial: soft-deleted tombstones must not block recreating a name.
+create unique index part_types_owner_name_key on part_types (owner_id, lower(name)) where deleted_at is null;
 
 create table service_rules (
   id uuid primary key,

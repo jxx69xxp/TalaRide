@@ -32,6 +32,27 @@ async function makeUser(admin: SupabaseClient, label: string) {
   return { id: data.user.id, client }
 }
 
+const expectRls = (e: { code?: string; message?: string } | null) => {
+  expect(e).not.toBeNull()
+  expect(e!.code === '42501' || /row-level security/i.test(e!.message ?? '')).toBe(true)
+}
+
+const uid = () => randomUUID()
+// table -> [minimal valid row (owner_id added), column B tries to change]
+const TABLES: Record<string, [() => Record<string, unknown>, string]> = {
+  profiles: [() => ({}), 'timezone'],
+  vehicles: [() => ({ id: uid(), nickname: 'n', powertrain: 'gas' }), 'nickname'],
+  odometer_readings: [() => ({ id: uid(), vehicle_id: uid(), read_on: '2026-01-01', value_km: 1 }), 'value_km'],
+  part_types: [() => ({ id: uid(), name: `pt-${uid()}` }), 'name'],
+  service_rules: [() => ({ id: uid(), vehicle_id: uid(), part_type_id: uid() }), 'name'],
+  service_events: [() => ({ id: uid(), vehicle_id: uid(), date: '2026-01-01', odometer_km: 1 }), 'notes'],
+  service_items: [() => ({ id: uid(), event_id: uid(), part_type_id: uid() }), 'description'],
+  shops: [() => ({ id: uid(), name: 'shop' }), 'name'],
+  attachments: [() => ({ id: uid(), parent_type: 'vehicle', parent_id: uid(), storage_path: 'p' }), 'mime'],
+  push_subscriptions: [() => ({ endpoint: `https://e/${uid()}`, p256dh: 'k', auth: 'a' }), 'device_label'],
+  reminder_deliveries: [() => ({ rule_id: uid(), due_key: 'k', channel: 'push' }), 'due_key'],
+}
+
 describe('schema RLS and storage', () => {
   let A: Awaited<ReturnType<typeof makeUser>>
   let B: Awaited<ReturnType<typeof makeUser>>
@@ -65,7 +86,7 @@ describe('schema RLS and storage', () => {
     const r = await B.client.from('vehicles').insert({
       id: randomUUID(), owner_id: A.id, nickname: 'x', brand: 'x', model: 'x', powertrain: 'gas',
     })
-    expect(r.error).not.toBeNull()
+    expectRls(r.error)
   })
 
   it('profile is created with defaults', async () => {
@@ -106,5 +127,54 @@ describe('schema RLS and storage', () => {
     expect(r.error).toBeNull()
     const seen = await B.client.from('push_subscriptions').select('*')
     expect(seen.data).toEqual([])
+  })
+
+  it('part_types name can be recreated after soft delete', async () => {
+    const id = randomUUID()
+    expect((await A.client.from('part_types').insert({ id, owner_id: A.id, name: 'Spark Plug' })).error).toBeNull()
+    const del = await A.client.from('part_types').update({ deleted_at: new Date().toISOString() }).eq('id', id)
+    expect(del.error).toBeNull()
+    const again = await A.client.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'spark plug' })
+    expect(again.error).toBeNull()
+  })
+
+  it.each(Object.keys(TABLES))('%s: B cannot see, update or delete A row; A cannot reassign owner', async (table) => {
+    const [make, col] = TABLES[table]
+    let id: string
+    if (table === 'profiles') {
+      id = A.id
+    } else {
+      const row = { ...make(), owner_id: A.id }
+      const ins = await A.client.from(table).insert(row).select().single()
+      expect(ins.error).toBeNull()
+      id = (ins.data as { id: string }).id
+    }
+    const orig = (await A.client.from(table).select('*').eq('id', id).single()).data as Record<string, unknown>
+    expect(orig).toBeTruthy()
+
+    const sel = await B.client.from(table).select('*').eq('id', id)
+    expect(sel.error).toBeNull()
+    expect(sel.data).toEqual([])
+
+    const bad = typeof orig[col] === 'number' ? 999 : 'hacked'
+    const upd = await B.client.from(table).update({ [col]: bad }).eq('id', id).select()
+    expect(upd.error).toBeNull()
+    expect(upd.data).toEqual([])
+
+    const del = await B.client.from(table).delete().eq('id', id).select()
+    expect(del.error).toBeNull()
+    expect(del.data).toEqual([])
+
+    const after = (await A.client.from(table).select('*').eq('id', id).single()).data as Record<string, unknown>
+    expect(after[col]).toEqual(orig[col])
+
+    const steal = await A.client.from(table).update({ owner_id: B.id }).eq('id', id)
+    expectRls(steal.error)
+  })
+
+  it('anon cannot read vehicles', async () => {
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts)
+    const r = await anon.from('vehicles').select('*')
+    expect(r.error !== null || r.data?.length === 0).toBe(true)
   })
 })
