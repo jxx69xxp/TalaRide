@@ -22,4 +22,19 @@ describe('estimateOdometer', () => {
   it('returns null when no readings', () => {
     expect(estimateOdometer([], '2026-11-15')).toEqual({ valueKm: null, projected: false })
   })
+  it('never falls below the latest usable reading', () => {
+    expect(estimateOdometer([r('2026-10-16', 11000), r('2026-11-05', 10000)], '2026-11-15')).toEqual({ valueKm: 10000, projected: true })
+  })
+  it('same-date ties do not depend on input order', () => {
+    const a = r('2026-11-05', 10900)
+    const b = r('2026-11-05', 11000)
+    const c = r('2026-10-16', 10000)
+    const x = estimateOdometer([c, a, b], '2026-11-15')
+    expect(x).toEqual({ valueKm: 11500, projected: true })
+    expect(estimateOdometer([c, b, a], '2026-11-15')).toEqual(x)
+  })
+  it('ignores deleted readings', () => {
+    const del = { ...r('2026-11-10', 99999), deleted: true }
+    expect(estimateOdometer([r('2026-10-16', 10000), r('2026-11-05', 11000), del], '2026-11-15')).toEqual({ valueKm: 11500, projected: true })
+  })
 })

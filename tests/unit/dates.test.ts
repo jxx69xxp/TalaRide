@@ -17,4 +17,10 @@ describe('dates', () => {
   it('isoWeek formats year-week', () => {
     expect(isoWeek('2026-11-15')).toBe('2026-W46')
   })
+  it('handles edge cases', () => {
+    expect(isoWeek('2027-01-01')).toBe('2026-W53')
+    expect(isoWeek('2024-12-30')).toBe('2025-W01')
+    expect(addMonths('2026-12-31', 2)).toBe('2027-02-28')
+    expect(todayIn('America/Los_Angeles', new Date('2026-11-15T05:00:00Z'))).toBe('2026-11-14')
+  })
 })
