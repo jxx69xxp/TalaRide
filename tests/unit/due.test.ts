@@ -72,4 +72,24 @@ describe('computeDue', () => {
     expect(r.estimatedOdometerKm).toBeNull()
     expect(r.status).toBe('ok')
   })
+  it('falls back to baseline when all linked events are deleted', () => {
+    const r = { ...rule, baselineOn: '2025-12-01', baselineOdometerKm: 9000 }
+    expect(lastDone(r, [ev('2026-06-01', 15000, true)])).toEqual({ on: '2025-12-01', odometerKm: 9000 })
+  })
+  it('snooze masks due_soon', () => {
+    expect(computeDue({ ...monthsOnly, snoozedUntil: '2026-12-10' }, june, [], '2026-11-26', lead).status).toBe('snoozed')
+  })
+  it('needs_setup and inactive are never snoozed', () => {
+    expect(computeDue({ ...rule, snoozedUntil: '2026-12-10' }, [], [], '2026-12-05', lead).status).toBe('needs_setup')
+    expect(computeDue({ ...rule, active: false, snoozedUntil: '2026-12-10' }, june, [], '2026-12-05', lead).status).toBe('inactive')
+  })
+  it('due_soon exactly 7 days before due date', () => {
+    expect(computeDue(monthsOnly, june, [], '2026-11-24', lead).status).toBe('due_soon')
+    expect(computeDue(monthsOnly, june, [], '2026-11-23', lead).status).toBe('ok')
+  })
+  it('due_soon exactly 500 km before due odometer', () => {
+    const r = computeDue(distOnly, june, [rd('2026-10-27', 18500), rd('2026-11-16', 19300)], '2026-11-21', lead)
+    expect(r.estimatedOdometerKm).toBe(19500)
+    expect(r.status).toBe('due_soon')
+  })
 })

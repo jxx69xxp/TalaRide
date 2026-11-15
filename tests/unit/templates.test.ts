@@ -25,4 +25,9 @@ describe('templateFor', () => {
     for (const p of ['gas', 'diesel', 'hybrid', 'phev', 'ev'] as Powertrain[])
       expect(templateFor(p).every((t) => DEFAULT_PART_TYPES.includes(t.partType))).toBe(true)
   })
+  it('returns fresh objects each call', () => {
+    const before = templateFor('gas')[0].name
+    templateFor('gas')[0].name = 'mutated'
+    expect(templateFor('gas')[0].name).toBe(before)
+  })
 })

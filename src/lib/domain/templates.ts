@@ -36,7 +36,9 @@ const ice = [
 ]
 const hybridExtra = t('Hybrid system coolant', 'Check hybrid system and inverter coolant', 'inspect', 24, 40000)
 
-export const templateFor = (p: Powertrain): TemplateRule[] => {
+export const templateFor = (p: Powertrain): TemplateRule[] => build(p).map((r) => ({ ...r }))
+
+const build = (p: Powertrain): TemplateRule[] => {
   if (p === 'ev')
     return [
       cabin, rotation, brakes, brakeFluid,
