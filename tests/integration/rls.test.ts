@@ -1,40 +1,12 @@
-import { execSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient } from '@supabase/supabase-js'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { adminClient, env, makeUser, opts } from './helpers'
 
-// Local Supabase only. Reads URL/keys from env (SUPABASE_URL, SUPABASE_ANON_KEY,
-// SUPABASE_SERVICE_ROLE_KEY) or falls back to `npx supabase status -o env`.
-function localEnv(): Record<string, string> {
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return process.env as Record<string, string>
-  }
-  const out = execSync('npx supabase status -o env', { encoding: 'utf8' })
-  const env: Record<string, string> = {}
-  for (const line of out.split('\n')) {
-    const m = line.match(/^([A-Z_]+)="?(.*?)"?$/)
-    if (m) env[m[1]] = m[2]
-  }
-  return { SUPABASE_URL: env.API_URL, SUPABASE_ANON_KEY: env.ANON_KEY, SUPABASE_SERVICE_ROLE_KEY: env.SERVICE_ROLE_KEY }
-}
-
-const env = localEnv()
-const opts = { auth: { persistSession: false, autoRefreshToken: false } }
-
-async function makeUser(admin: SupabaseClient, label: string) {
-  const email = `${label}-${randomUUID()}@test.local`
-  const password = randomUUID()
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
-  if (error) throw error
-  const client = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts)
-  const { error: e2 } = await client.auth.signInWithPassword({ email, password })
-  if (e2) throw e2
-  return { id: data.user.id, client }
-}
-
-const expectRls = (e: { code?: string; message?: string } | null) => {
-  expect(e).not.toBeNull()
-  expect(e!.code === '42501' || /row-level security/i.test(e!.message ?? '')).toBe(true)
+// Direct writes are revoked: B's attempt must be a permission error or touch 0 rows.
+const expectNoWrite = (r: { error: { code?: string } | null; data: unknown[] | null }) => {
+  if (r.error) expect(r.error.code).toBe('42501')
+  else expect(r.data).toEqual([])
 }
 
 const uid = () => randomUUID()
@@ -54,18 +26,18 @@ const TABLES: Record<string, [() => Record<string, unknown>, string]> = {
 }
 
 describe('schema RLS and storage', () => {
+  const admin = adminClient()
   let A: Awaited<ReturnType<typeof makeUser>>
   let B: Awaited<ReturnType<typeof makeUser>>
   const vehicleId = randomUUID()
 
   beforeAll(async () => {
-    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, opts)
     A = await makeUser(admin, 'a')
     B = await makeUser(admin, 'b')
   })
 
   it('A inserts a vehicle; B cannot see or update it', async () => {
-    const ins = await A.client.from('vehicles').insert({
+    const ins = await admin.from('vehicles').insert({
       id: vehicleId, owner_id: A.id, nickname: 'Car', brand: 'Toyota', model: 'Vios', powertrain: 'gas',
     })
     expect(ins.error).toBeNull()
@@ -75,8 +47,7 @@ describe('schema RLS and storage', () => {
     expect(sel.data).toEqual([])
 
     const upd = await B.client.from('vehicles').update({ nickname: 'Hacked' }).eq('id', vehicleId).select()
-    expect(upd.error).toBeNull()
-    expect(upd.data).toEqual([])
+    expectNoWrite(upd)
 
     const own = await A.client.from('vehicles').select('nickname, version, updated_at').eq('id', vehicleId).single()
     expect(own.data?.nickname).toBe('Car')
@@ -86,7 +57,14 @@ describe('schema RLS and storage', () => {
     const r = await B.client.from('vehicles').insert({
       id: randomUUID(), owner_id: A.id, nickname: 'x', brand: 'x', model: 'x', powertrain: 'gas',
     })
-    expectRls(r.error)
+    expect(r.error).not.toBeNull()
+  })
+
+  it('direct update of version fails', async () => {
+    const r = await A.client.from('vehicles').update({ version: 99 }).eq('id', vehicleId).select()
+    expect(r.error).not.toBeNull()
+    const own = await A.client.from('vehicles').select('version').eq('id', vehicleId).single()
+    expect(own.data?.version).toBe(0)
   })
 
   it('profile is created with defaults', async () => {
@@ -99,11 +77,11 @@ describe('schema RLS and storage', () => {
   })
 
   it('part_types name unique per owner, case-insensitive', async () => {
-    const a = await A.client.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'Oil Filter' })
+    const a = await admin.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'Oil Filter' })
     expect(a.error).toBeNull()
-    const dup = await A.client.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'oil filter' })
+    const dup = await admin.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'oil filter' })
     expect(dup.error).not.toBeNull()
-    const other = await B.client.from('part_types').insert({ id: randomUUID(), owner_id: B.id, name: 'oil filter' })
+    const other = await admin.from('part_types').insert({ id: randomUUID(), owner_id: B.id, name: 'oil filter' })
     expect(other.error).toBeNull()
   })
 
@@ -131,10 +109,10 @@ describe('schema RLS and storage', () => {
 
   it('part_types name can be recreated after soft delete', async () => {
     const id = randomUUID()
-    expect((await A.client.from('part_types').insert({ id, owner_id: A.id, name: 'Spark Plug' })).error).toBeNull()
-    const del = await A.client.from('part_types').update({ deleted_at: new Date().toISOString() }).eq('id', id)
+    expect((await admin.from('part_types').insert({ id, owner_id: A.id, name: 'Spark Plug' })).error).toBeNull()
+    const del = await admin.from('part_types').update({ deleted_at: new Date().toISOString() }).eq('id', id)
     expect(del.error).toBeNull()
-    const again = await A.client.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'spark plug' })
+    const again = await admin.from('part_types').insert({ id: randomUUID(), owner_id: A.id, name: 'spark plug' })
     expect(again.error).toBeNull()
   })
 
@@ -145,7 +123,7 @@ describe('schema RLS and storage', () => {
       id = A.id
     } else {
       const row = { ...make(), owner_id: A.id }
-      const ins = await A.client.from(table).insert(row).select().single()
+      const ins = await admin.from(table).insert(row).select().single()
       expect(ins.error).toBeNull()
       id = (ins.data as { id: string }).id
     }
@@ -157,19 +135,15 @@ describe('schema RLS and storage', () => {
     expect(sel.data).toEqual([])
 
     const bad = typeof orig[col] === 'number' ? 999 : 'hacked'
-    const upd = await B.client.from(table).update({ [col]: bad }).eq('id', id).select()
-    expect(upd.error).toBeNull()
-    expect(upd.data).toEqual([])
-
-    const del = await B.client.from(table).delete().eq('id', id).select()
-    expect(del.error).toBeNull()
-    expect(del.data).toEqual([])
+    expectNoWrite(await B.client.from(table).update({ [col]: bad }).eq('id', id).select())
+    expectNoWrite(await B.client.from(table).delete().eq('id', id).select())
 
     const after = (await A.client.from(table).select('*').eq('id', id).single()).data as Record<string, unknown>
     expect(after[col]).toEqual(orig[col])
 
-    const steal = await A.client.from(table).update({ owner_id: B.id }).eq('id', id)
-    expectRls(steal.error)
+    const steal = await A.client.from(table).update({ owner_id: B.id }).eq('id', id).select()
+    if (table === 'push_subscriptions') expect(steal.error).not.toBeNull() // RLS with-check
+    else expectNoWrite(steal)
   })
 
   it('anon cannot read vehicles', async () => {

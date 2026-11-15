@@ -1,0 +1,94 @@
+import { randomUUID } from 'node:crypto'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { adminClient, makeUser } from './helpers'
+
+type U = Awaited<ReturnType<typeof makeUser>>
+
+describe('apply_change', () => {
+  let A: U
+  let B: U
+  const call = (u: U, table: string, row: Record<string, unknown>, base: number, op: string) =>
+    u.client.rpc('apply_change', { p_table: table, p_row: row, p_base_version: base, p_op_id: op })
+
+  beforeAll(async () => {
+    const admin = adminClient()
+    A = await makeUser(admin, 'a')
+    B = await makeUser(admin, 'b')
+  })
+
+  it('insert, retry, update, stale conflict, soft delete', async () => {
+    const id = randomUUID()
+    const [op1, op2, op3, op4] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+    const base = { id, nickname: 'Car', powertrain: 'gas' }
+
+    const r1 = await call(A, 'vehicles', base, 0, op1)
+    expect(r1.error).toBeNull()
+    expect(r1.data.status).toBe('applied')
+    expect(r1.data.row).toMatchObject({ id, owner_id: A.id, version: 1, last_op_id: op1 })
+
+    // retry with same op_id is applied, version unchanged
+    const r1b = await call(A, 'vehicles', base, 0, op1)
+    expect(r1b.data.status).toBe('applied')
+    expect(r1b.data.row.version).toBe(1)
+
+    const r2 = await call(A, 'vehicles', { ...base, nickname: 'Car2', version: 50, owner_id: B.id }, 1, op2)
+    expect(r2.data.status).toBe('applied')
+    expect(r2.data.row).toMatchObject({ nickname: 'Car2', version: 2, owner_id: A.id, last_op_id: op2 })
+
+    const r3 = await call(A, 'vehicles', { ...base, nickname: 'Stale' }, 1, op3)
+    expect(r3.data.status).toBe('conflict')
+    expect(r3.data.server_row.version).toBe(2)
+    expect(r3.data.server_row.nickname).toBe('Car2')
+
+    const r4 = await call(A, 'vehicles', { ...base, nickname: 'Car2', deleted_at: new Date().toISOString() }, 2, op4)
+    expect(r4.data.status).toBe('applied')
+    expect(r4.data.row.version).toBe(3)
+    expect(r4.data.row.deleted_at).not.toBeNull()
+    const sel = await A.client.from('vehicles').select('id, deleted_at').eq('id', id)
+    expect(sel.data).toHaveLength(1)
+  })
+
+  it('profiles row (version 0) can be updated', async () => {
+    const r = await call(A, 'profiles', { id: A.id, timezone: 'UTC' }, 0, randomUUID())
+    expect(r.data.status).toBe('applied')
+    expect(r.data.row).toMatchObject({ timezone: 'UTC', version: 1 })
+  })
+
+  it('rejects non-whitelisted tables', async () => {
+    for (const t of ['auth.users', 'push_subscriptions', 'reminder_deliveries']) {
+      expect((await call(A, t, { id: randomUUID() }, 0, randomUUID())).error).not.toBeNull()
+    }
+  })
+
+  it('anon cannot call it', async () => {
+    const { createClient } = await import('@supabase/supabase-js')
+    const { env, opts } = await import('./helpers')
+    const anon = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, opts)
+    const r = await anon.rpc('apply_change', {
+      p_table: 'vehicles', p_row: { id: randomUUID(), powertrain: 'gas' }, p_base_version: 0, p_op_id: randomUUID(),
+    })
+    expect(r.error).not.toBeNull()
+  })
+
+  it('B sending A id errors and leaves A row unchanged', async () => {
+    const id = randomUUID()
+    expect((await call(A, 'vehicles', { id, nickname: 'Mine', powertrain: 'gas' }, 0, randomUUID())).error).toBeNull()
+    for (const base of [0, 1]) {
+      const r = await call(B, 'vehicles', { id, nickname: 'Hacked', powertrain: 'gas' }, base, randomUUID())
+      expect(r.error).not.toBeNull()
+    }
+    const own = await A.client.from('vehicles').select('nickname, version, owner_id').eq('id', id).single()
+    expect(own.data).toEqual({ nickname: 'Mine', version: 1, owner_id: A.id })
+  })
+
+  it('direct writes to synced tables are denied', async () => {
+    const id = randomUUID()
+    expect((await call(A, 'vehicles', { id, nickname: 'x', powertrain: 'gas' }, 0, randomUUID())).error).toBeNull()
+    const upd = await A.client.from('vehicles').update({ version: 99 }).eq('id', id).select()
+    expect(upd.error).not.toBeNull()
+    const ins = await A.client.from('vehicles').insert({ id: randomUUID(), owner_id: A.id, nickname: 'x', powertrain: 'gas' })
+    expect(ins.error).not.toBeNull()
+    const own = await A.client.from('vehicles').select('version').eq('id', id).single()
+    expect(own.data?.version).toBe(1)
+  })
+})
