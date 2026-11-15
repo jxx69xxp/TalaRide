@@ -57,12 +57,12 @@ describe('schema RLS and storage', () => {
     const r = await B.client.from('vehicles').insert({
       id: randomUUID(), owner_id: A.id, nickname: 'x', brand: 'x', model: 'x', powertrain: 'gas',
     })
-    expect(r.error).not.toBeNull()
+    expect(r.error?.code).toBe('42501')
   })
 
   it('direct update of version fails', async () => {
     const r = await A.client.from('vehicles').update({ version: 99 }).eq('id', vehicleId).select()
-    expect(r.error).not.toBeNull()
+    expect(r.error?.code).toBe('42501')
     const own = await A.client.from('vehicles').select('version').eq('id', vehicleId).single()
     expect(own.data?.version).toBe(0)
   })

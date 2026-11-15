@@ -91,4 +91,31 @@ describe('apply_change', () => {
     const own = await A.client.from('vehicles').select('version').eq('id', id).single()
     expect(own.data?.version).toBe(1)
   })
+
+  it('op retried after a later op is still applied, not conflict', async () => {
+    const id = randomUUID()
+    const [op1, op2, op3] = [randomUUID(), randomUUID(), randomUUID()]
+    const row = { id, nickname: 'v1', powertrain: 'gas' }
+    expect((await call(A, 'vehicles', row, 0, op1)).data.status).toBe('applied')
+    expect((await call(A, 'vehicles', { ...row, nickname: 'v2' }, 1, op2)).data.status).toBe('applied')
+    expect((await call(A, 'vehicles', { ...row, nickname: 'v3' }, 2, op3)).data.status).toBe('applied')
+    const retry = await call(A, 'vehicles', { ...row, nickname: 'v2' }, 1, op2)
+    expect(retry.error).toBeNull()
+    expect(retry.data.status).toBe('applied')
+    expect(retry.data.row).toMatchObject({ version: 3, nickname: 'v3' })
+  })
+
+  it('profiles: no insert path, email server-owned, other fields updatable', async () => {
+    const bad = await call(A, 'profiles', { id: randomUUID(), timezone: 'UTC' }, 0, randomUUID())
+    expect(bad.error).not.toBeNull()
+    const { count } = await adminClient().from('profiles').select('*', { count: 'exact', head: true }).eq('owner_id', A.id)
+    expect(count).toBe(1)
+
+    const before = (await A.client.from('profiles').select('email').eq('id', A.id).single()).data!.email
+    const cur = (await A.client.from('profiles').select('version').eq('id', A.id).single()).data!.version
+    const r = await call(A, 'profiles', { id: A.id, email: 'evil@x.test', lead_days: 3 }, cur, randomUUID())
+    expect(r.data.status).toBe('applied')
+    expect(r.data.row.email).toBe(before)
+    expect(r.data.row.lead_days).toBe(3)
+  })
 })
