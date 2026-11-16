@@ -1,5 +1,5 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
-const VERSION = 'v9'
+const VERSION = 'v10'
 const CACHE = `talaride-${VERSION}`
 const NAV_TIMEOUT_MS = 3000
 // Every static app route. Pages use no dynamic segments (search params instead), so each later task

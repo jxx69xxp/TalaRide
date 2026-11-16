@@ -12,7 +12,7 @@ export function Field({
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-err` : undefined}
         {...props}
-        className="min-h-tap rounded-card border border-border bg-surface px-3 text-text"
+        className="min-h-tap rounded-card border border-border bg-surface-low px-3 text-text"
       />
       {error && <p id={`${id}-err`} role="alert" className="text-sm text-danger">{error}</p>}
     </div>

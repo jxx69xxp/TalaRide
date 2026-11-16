@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
-/* Design: calm teal on warm slate. Tokens are semantic; components never use raw hex. */
+/* Design: amber on cool lavender-white (Stitch design, 2026-11-16). Tokens are semantic; components never use raw hex. */
 :root {
-  --bg: #f6f7f6;
+  --bg: #faf8ff;
   --surface: #ffffff;
-  --border: #d9dedc;
-  --text: #17211f;
-  --muted: #55625f;
-  --primary: #0f766e;
+  --surface-low: #f2f3ff;
+  --border: #e2e7ff;
+  --text: #131b2e;
+  --muted: #564338;
+  --primary: #903f00;
   --primary-text: #ffffff;
-  --danger: #b42318;
+  --danger: #ba1a1a;
   --warn: #92400e;
   --warn-bg: #fef3c7;
-  --ok: #166534;
+  --ok: #006c4a;
   --radius: 0.75rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -25,23 +26,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1513;
-    --surface: #17201e;
-    --border: #2b3835;
-    --text: #e8eeec;
-    --muted: #9fb0ac;
-    --primary: #2dd4bf;
-    --primary-text: #062421;
-    --danger: #f97066;
+    --bg: #0f1422;
+    --surface: #181f30;
+    --surface-low: #20283b;
+    --border: #2c3550;
+    --text: #eef0ff;
+    --muted: #c9b8ad;
+    --primary: #ffb68e;
+    --primary-text: #331200;
+    --danger: #ffb4ab;
     --warn: #fcd34d;
     --warn-bg: #3a2e0a;
-    --ok: #86efac;
+    --ok: #68dba9;
   }
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-surface-low: var(--surface-low);
   --color-border: var(--border);
   --color-text: var(--text);
   --color-muted: var(--muted);
@@ -53,14 +56,22 @@
   --color-ok: var(--ok);
   --radius-card: var(--radius);
   --spacing-tap: var(--tap);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+  --font-mono: var(--font-code);
 }
 
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 1rem;
   line-height: 1.5;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-heading), system-ui, sans-serif;
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
