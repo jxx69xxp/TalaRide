@@ -75,3 +75,31 @@ export const computeDue = (
   if (status !== 'ok' && rule.snoozedUntil != null && rule.snoozedUntil > today) status = 'snoozed'
   return { ...base, status }
 }
+
+/** Inspect rules always read "Inspect …". */
+export const ruleLabel = (r: { name: string; kind: string }): string =>
+  r.kind === 'inspect' && !/^inspect\b/i.test(r.name) ? `Inspect ${r.name}` : r.name
+
+/**
+ * One LinkedEvent per (rule, event), as the client's linkedEventsFor: deleted when the event is
+ * soft-deleted or every item of that event linked to the rule is. Items whose event is missing are skipped.
+ */
+export const groupLinkedEvents = (
+  items: Array<{ eventId: string; ruleId: string | null; deleted: boolean }>,
+  events: Array<{ id: string; date: string; odometerKm: number; deleted: boolean }>,
+): Map<string, LinkedEvent[]> => {
+  const evById = new Map(events.map((e) => [e.id, e]))
+  const allItemsDeleted = new Map<string, boolean>() // `${ruleId} ${eventId}` -> every item deleted
+  for (const it of items) {
+    if (!it.ruleId || !evById.has(it.eventId)) continue
+    const k = `${it.ruleId} ${it.eventId}`
+    allItemsDeleted.set(k, (allItemsDeleted.get(k) ?? true) && it.deleted)
+  }
+  const out = new Map<string, LinkedEvent[]>()
+  for (const [k, itemsDeleted] of allItemsDeleted) {
+    const [ruleId, eventId] = k.split(' ')
+    const ev = evById.get(eventId)!
+    out.set(ruleId, [...(out.get(ruleId) ?? []), { date: ev.date, odometerKm: ev.odometerKm, deleted: ev.deleted || itemsDeleted }])
+  }
+  return out
+}

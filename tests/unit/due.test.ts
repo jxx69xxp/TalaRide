@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeDue, lastDone } from '@/lib/domain/due'
+import { computeDue, groupLinkedEvents, lastDone, ruleLabel } from '@/lib/domain/due'
 
 const lead = { days: 7, distanceKm: 500 }
 const rule = { intervalMonths: 6, intervalDistanceKm: 5000, baselineOn: null, baselineOdometerKm: null, snoozedUntil: null, active: true }
@@ -91,5 +91,42 @@ describe('computeDue', () => {
     const r = computeDue(distOnly, june, [rd('2026-10-27', 18500), rd('2026-11-16', 19300)], '2026-11-21', lead)
     expect(r.estimatedOdometerKm).toBe(19500)
     expect(r.status).toBe('due_soon')
+  })
+})
+
+describe('groupLinkedEvents', () => {
+  const evs = [
+    { id: 'e1', date: '2026-06-01', odometerKm: 15000, deleted: false },
+    { id: 'e2', date: '2026-08-01', odometerKm: 17000, deleted: true },
+    { id: 'e3', date: '2026-09-01', odometerKm: 18000, deleted: false },
+  ]
+  it('one entry per (rule, event); deleted when event deleted or every linked item deleted', () => {
+    const m = groupLinkedEvents(
+      [
+        { eventId: 'e1', ruleId: 'r1', deleted: false },
+        { eventId: 'e1', ruleId: 'r1', deleted: true }, // mixed: still live
+        { eventId: 'e2', ruleId: 'r1', deleted: false }, // event deleted
+        { eventId: 'e3', ruleId: 'r1', deleted: true }, // all items deleted
+        { eventId: 'e3', ruleId: 'r2', deleted: false },
+        { eventId: 'gone', ruleId: 'r2', deleted: false }, // missing event skipped
+        { eventId: 'e1', ruleId: null, deleted: false }, // unlinked item ignored
+      ],
+      evs,
+    )
+    expect(m.get('r1')).toEqual([
+      { date: '2026-06-01', odometerKm: 15000, deleted: false },
+      { date: '2026-08-01', odometerKm: 17000, deleted: true },
+      { date: '2026-09-01', odometerKm: 18000, deleted: true },
+    ])
+    expect(m.get('r2')).toEqual([{ date: '2026-09-01', odometerKm: 18000, deleted: false }])
+    expect([...m.keys()].sort()).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('ruleLabel', () => {
+  it('prefixes inspect rules once', () => {
+    expect(ruleLabel({ name: 'brake pads', kind: 'inspect' })).toBe('Inspect brake pads')
+    expect(ruleLabel({ name: 'Inspect tires', kind: 'inspect' })).toBe('Inspect tires')
+    expect(ruleLabel({ name: 'Replace engine oil', kind: 'replace' })).toBe('Replace engine oil')
   })
 })

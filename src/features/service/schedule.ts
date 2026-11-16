@@ -4,9 +4,7 @@ import type { PartType, ServiceRule } from '@/lib/domain/types'
 import { saveRow, type TalaDb } from '@/lib/local/repo'
 import { requestSync } from '@/lib/sync/engine'
 
-/** Inspect rules always read "Inspect …". */
-export const ruleLabel = (r: Pick<ServiceRule, 'name' | 'kind'>): string =>
-  r.kind === 'inspect' && !/^inspect\b/i.test(r.name) ? `Inspect ${r.name}` : r.name
+export { ruleLabel } from '@/lib/domain/due'
 
 export type IntervalErrors = { months?: string; distance?: string }
 /** Each is a positive integer or empty; at least one is required. */
