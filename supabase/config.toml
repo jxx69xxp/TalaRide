@@ -249,6 +249,15 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# Local emails match the hosted setup (README): the app asks for a 6-digit code, not a link.
+[auth.email.template.magic_link]
+subject = "Your TalaRide code"
+content_path = "./supabase/templates/otp.html"
+
+[auth.email.template.confirmation]
+subject = "Your TalaRide code"
+content_path = "./supabase/templates/otp.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"

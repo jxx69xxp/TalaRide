@@ -74,4 +74,4 @@ Needs iOS 16.4 or later. Open the site in Safari, Share > **Add to Home Screen**
 - Most pages have no browser e2e yet; only sign-in/shell and the offline log-and-sync path are covered end to end.
 - The Nearby map embeds a generic Google Maps search, not pins for the exact results listed.
 - Reminders are batched once a day (08:00 Manila), not real time.
-- Local Supabase mail uses the magic-link template, so the e2e reads the sign-in code through the admin API instead of from Mailpit.
+- Local sign-in emails carry the 6-digit code (`supabase/templates/otp.html`); read them in Mailpit at http://127.0.0.1:55324. Open the app at http://127.0.0.1:3000, the address local Supabase redirects to.
