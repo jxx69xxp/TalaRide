@@ -40,6 +40,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       if (!user) return router.replace('/sign-in')
       const db = openUserDb(user.id)
       stop = startSync(db, supabase)
+      // Ask the browser not to evict IndexedDB (device-only data lives there). Best effort.
+      try { void navigator.storage?.persist?.().catch(() => {}) } catch {}
       setReady({ db, user, stop })
     })
     const { data: sub } = supabase.auth.onAuthStateChange((ev) => ev === 'SIGNED_OUT' && router.replace('/sign-in'))

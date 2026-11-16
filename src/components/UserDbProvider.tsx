@@ -3,6 +3,7 @@ import { createContext, useContext } from 'react'
 import { Dexie } from 'dexie'
 import { lossMessage, unsyncedCounts, type TalaDb } from '@/lib/local/repo'
 import { getSupabase } from '@/lib/supabase/browser'
+import { unsubscribePush } from '@/lib/push/support'
 
 export type AppUser = { id: string; email: string }
 const Ctx = createContext<{ db: TalaDb; user: AppUser; stop: () => void } | null>(null)
@@ -36,6 +37,9 @@ export const useAccount = () => {
   return {
     signOut: async () => {
       if (!(await confirmLoss(db, 'Sign out'))) return
+      // Best effort, while still signed in: stop this device getting the old account's reminders.
+      // Capped so a missing service worker or no signal never blocks sign-out.
+      await Promise.race([unsubscribePush(getSupabase()), new Promise((r) => setTimeout(r, 3000))]).catch(() => {})
       const { error } = await getSupabase().auth.signOut({ scope: 'local' })
       if (error) return window.alert(`Could not sign out: ${error.message}`)
       await dropDb()
