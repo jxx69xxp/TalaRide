@@ -3,6 +3,8 @@ import Link from 'next/link'
 import { useAccount, useUser } from '@/components/UserDbProvider'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { EnablePush } from '@/components/EnablePush'
+import { ReminderPrefs } from '@/components/ReminderPrefs'
 
 export default function Settings() {
   const { email } = useUser()
@@ -12,6 +14,14 @@ export default function Settings() {
       <h1 className="text-xl font-semibold">Settings</h1>
       <Card>
         <Link href="/vehicles" className="flex min-h-tap items-center text-primary">Vehicles</Link>
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <h2 className="font-semibold">Notifications</h2>
+        <EnablePush />
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <h2 className="font-semibold">Reminders</h2>
+        <ReminderPrefs />
       </Card>
       <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">Account</h2>

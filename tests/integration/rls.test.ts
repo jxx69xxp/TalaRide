@@ -152,3 +152,21 @@ describe('schema RLS and storage', () => {
     expect(r.error !== null || r.data?.length === 0).toBe(true)
   })
 })
+
+describe('push_subscriptions unique (owner_id, endpoint)', () => {
+  const admin = adminClient()
+  it('two users may share an endpoint; same user twice conflicts; upsert works', async () => {
+    const A = await makeUser(admin, 'pa')
+    const B = await makeUser(admin, 'pb')
+    const endpoint = `https://push.example/${randomUUID()}`
+    const row = (id: string) => ({ owner_id: id, endpoint, p256dh: 'k', auth: 'a' })
+    expect((await A.client.from('push_subscriptions').insert(row(A.id))).error).toBeNull()
+    expect((await B.client.from('push_subscriptions').insert(row(B.id))).error).toBeNull()
+    const dup = await A.client.from('push_subscriptions').insert(row(A.id))
+    expect(dup.error?.code).toBe('23505')
+    const up = await A.client.from('push_subscriptions').upsert({ ...row(A.id), device_label: 'x' }, { onConflict: 'owner_id,endpoint' })
+    expect(up.error).toBeNull()
+    const got = await A.client.from('push_subscriptions').select('device_label')
+    expect(got.data).toEqual([{ device_label: 'x' }])
+  })
+})

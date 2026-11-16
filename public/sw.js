@@ -1,5 +1,5 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
-const VERSION = 'v6'
+const VERSION = 'v7'
 const CACHE = `talaride-${VERSION}`
 // Every static app route. Pages use no dynamic segments (search params instead), so each later task
 // that adds a page MUST append its route here, or it won't be available offline.
@@ -61,6 +61,26 @@ self.addEventListener('fetch', (e) => {
   }
 })
 
-// Task 13 fills these in.
-self.addEventListener('push', () => {})
-self.addEventListener('notificationclick', (e) => e.notification.close())
+// Mirrors safeNotificationUrl in src/lib/push/support.ts (unit-tested there). Keep in sync.
+const safeUrl = (u) => (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') ? u : '/')
+
+self.addEventListener('push', (e) => {
+  let p = {}
+  try { p = e.data.json() } catch {}
+  const title = typeof p.title === 'string' && p.title ? p.title : 'TalaRide: service reminder'
+  const body = typeof p.body === 'string' ? p.body : ''
+  e.waitUntil(self.registration.showNotification(title, {
+    body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: safeUrl(p.url) },
+  }))
+})
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const url = safeUrl(e.notification.data && e.notification.data.url)
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const win = list.find((c) => new URL(c.url).origin === self.location.origin)
+      return win ? win.focus().then((c) => (c || win).navigate(url)) : self.clients.openWindow(url)
+    }),
+  )
+})
