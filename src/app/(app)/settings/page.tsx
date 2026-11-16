@@ -1,0 +1,20 @@
+'use client'
+import { useAccount, useUser } from '@/components/UserDbProvider'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+
+export default function Settings() {
+  const { email } = useUser()
+  const { signOut, clearLocalData } = useAccount()
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-xl font-semibold">Settings</h1>
+      <Card className="flex flex-col gap-3">
+        <h2 className="font-semibold">Account</h2>
+        <p className="text-muted">Signed in as <span className="text-text">{email}</span></p>
+        <Button variant="secondary" onClick={() => void clearLocalData()}>Clear local data</Button>
+        <Button variant="danger" onClick={() => void signOut()}>Sign out</Button>
+      </Card>
+    </div>
+  )
+}
