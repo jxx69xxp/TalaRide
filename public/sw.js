@@ -1,5 +1,5 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
-const VERSION = 'v1'
+const VERSION = 'v2'
 const CACHE = `talaride-${VERSION}`
 // Every static app route. Pages use no dynamic segments (search params instead), so each later task
 // that adds a page MUST append its route here, or it won't be available offline.
