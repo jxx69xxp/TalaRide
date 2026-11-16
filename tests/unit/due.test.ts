@@ -127,6 +127,7 @@ describe('ruleLabel', () => {
   it('prefixes inspect rules once', () => {
     expect(ruleLabel({ name: 'brake pads', kind: 'inspect' })).toBe('Inspect brake pads')
     expect(ruleLabel({ name: 'Inspect tires', kind: 'inspect' })).toBe('Inspect tires')
+    expect(ruleLabel({ name: 'Check 12V battery', kind: 'inspect' })).toBe('Check 12V battery')
     expect(ruleLabel({ name: 'Replace engine oil', kind: 'replace' })).toBe('Replace engine oil')
   })
 })

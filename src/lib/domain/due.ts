@@ -78,7 +78,7 @@ export const computeDue = (
 
 /** Inspect rules always read "Inspect …". */
 export const ruleLabel = (r: { name: string; kind: string }): string =>
-  r.kind === 'inspect' && !/^inspect\b/i.test(r.name) ? `Inspect ${r.name}` : r.name
+  r.kind === 'inspect' && !/^(inspect|check)\b/i.test(r.name) ? `Inspect ${r.name}` : r.name
 
 /**
  * One LinkedEvent per (rule, event), as the client's linkedEventsFor: deleted when the event is
