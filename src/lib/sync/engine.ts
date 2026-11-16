@@ -44,6 +44,21 @@ const setCurrent = (c: typeof current) => {
 }
 let debounce: ReturnType<typeof setTimeout> | undefined
 
+// Per-device "work offline" switch: when on, sync is paused and edits wait in the outbox.
+const OFFLINE_KEY = 'talaride:workOffline'
+const MODE_EVENT = 'talaride-mode'
+export const isWorkOffline = (): boolean => {
+  try { return localStorage.getItem(OFFLINE_KEY) === '1' } catch { return false }
+}
+export const setWorkOffline = (on: boolean): void => {
+  try {
+    if (on) localStorage.setItem(OFFLINE_KEY, '1')
+    else localStorage.removeItem(OFFLINE_KEY)
+  } catch {}
+  window.dispatchEvent(new Event(MODE_EVENT))
+  if (!on) void current?.run()
+}
+
 export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) => {
   const apply = supabaseApply(supabase)
   const fetchSince = supabaseFetchSince(supabase)
@@ -82,7 +97,7 @@ export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) =>
       again = true
       return running
     }
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return Promise.resolve()
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || isWorkOffline()) return Promise.resolve()
     running = locked().finally(() => {
       running = null
       if (again && !stopped) {
@@ -124,17 +139,20 @@ const subscribeDb = (l: () => void) => {
 const subscribeOnline = (l: () => void) => {
   window.addEventListener('online', l)
   window.addEventListener('offline', l)
+  window.addEventListener(MODE_EVENT, l)
   return () => {
     window.removeEventListener('online', l)
     window.removeEventListener('offline', l)
+    window.removeEventListener(MODE_EVENT, l)
   }
 }
 
 const IDLE = { pending: 0, conflicts: 0, lastSyncAt: null as string | null, error: null as string | null }
 
-export const useSyncStatus = (): { online: boolean; pending: number; lastSyncAt: string | null; error: string | null; conflicts: number } => {
+export const useSyncStatus = (): { online: boolean; workOffline: boolean; pending: number; lastSyncAt: string | null; error: string | null; conflicts: number } => {
   const db = useSyncExternalStore(subscribeDb, () => current?.db ?? null, () => null)
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true)
+  const workOffline = useSyncExternalStore(subscribeOnline, isWorkOffline, () => false)
   const s = useLiveQuery(
     async () => {
       if (!db) return IDLE
@@ -146,5 +164,5 @@ export const useSyncStatus = (): { online: boolean; pending: number; lastSyncAt:
     [db],
     IDLE,
   )
-  return { online, ...s }
+  return { online, workOffline, ...s }
 }
