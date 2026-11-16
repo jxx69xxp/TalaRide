@@ -1,0 +1,96 @@
+# TalaRide build — decisions made during implementation
+
+Every ruling the build controller made on the owner's behalf while executing docs/superpowers/plans/2026-11-15-talaride.md, in order. Each says what was decided, why, and what it costs if wrong.
+
+- | T1 self | `git init` + create-next-app into `.` | Repo already exists with docs/, .gitignore, .superpowers/ → see Ruling 1 |
+- | T3 self | snooze case "linked event dated after the snooze date" vs spec "ignored once a newer linked event exists" (no snoozed_at stored) | ambiguous → Ruling 2 |
+- | T4 self | profiles synced table needs owner_id; id vs user id unstated | Ruling 3 |
+- | T15 self | "Inbucket" — current Supabase CLI ships Mailpit | Ruling 4 |
+- ## Rulings
+- Ruling 1: Skip `git init` (repo exists). create-next-app refuses non-empty dir → scaffold in a temp dir and move files in, merging .gitignore (keep `.superpowers/`). Add `.nvmrc` 24 and `supabase` devDependency — plan intent unchanged — cost if wrong: trivial.
+- Ruling 2: Snooze only suppresses due_soon/overdue; if unsnoozed status is ok (e.g., newer linked event), return ok. T3 test becomes: snoozedUntil '2026-12-10', today '2026-12-05', linked event '2026-12-03' → 'ok'. — matches spec "snooze applies to current cycle" without a snoozed_at column — cost if wrong: one test + one branch.
+- Ruling 3: profiles.id = auth.users.id and owner_id = same id. — single-row-per-user simplest — cost: migration tweak.
+- Ruling 4: T15 reads OTP from whatever mail catcher `supabase start` exposes (Mailpit API). — cost: test helper only.
+- Ruling: remove cacheComponents/partialPrefetching — client/IndexedDB app gains nothing, avoids Suspense constraints on every route — cost if wrong: re-enable later.
+- Ruling 5: omit FKs between synced tables (keep FK to auth.users) — outbox entries apply one RPC at a time and can arrive out of order — cost if wrong: orphan rows possible, add cleanup later.
+- Task 4: Ruling (Important #1 client-writable sync metadata): carried into Task 5 — apply_change becomes SECURITY DEFINER with explicit `owner_id = auth.uid()` checks; revoke direct insert/update/delete on synced tables from `authenticated` (select stays). Profiles still created by trigger. — spec intent: sync owns versioning — cost if wrong: re-grant.
+- Task 4: Ruling (part_types index, plan-mandated): partial unique `where deleted_at is null` — soft deletes are spec'd — cost: none.
+- Task 5: dispatching (BASE 60753b2) with Task 4 Ruling #1 carried (SECURITY DEFINER apply_change + revoke direct writes).
+- Task 5: Ruling (Important 1, plan-mandated retry-after-later-op false conflict): add applied_ops table checked before version compare — Review Focus #1 requires it — cost: unbounded table (ponytail note).
+- Task 5: Ruling (Important 2): reject profiles insert path in apply_change; profiles.email server-owned; check (id = owner_id). Cron should email from profiles.email set by trigger only.
+- Task 7: Ruling A (carried from Task 5): server rejections (RPC returns a Postgres error, e.g. 23505 duplicate part type, P0001 not authorized) must not stall the outbox forever. ApplyFn throws `ChangeRejected` for server-side errors (error has a code) vs plain errors for network. pushOutbox: ChangeRejected → write conflicts {table,id,mine,theirs:null,error:message}, set _needsAttention, delete that id's entries, continue draining; network error → attempts++/stop as plan. resolveConflict 'theirs' with theirs null → remove local row (hard delete locally) — cost: one more branch.
+- Task 7: Ruling B (ordering defect): conflicts page needs Task 8's useUserDb/layout → move the conflicts page into Task 8. Task 7 ships logic + useSyncStatus only.
+- Task 7: Ruling C: camelCase<->snake_case mapping lives in src/lib/sync/case.ts (toSnake/toCamel), used by real ApplyFn/FetchSince in engine.ts and by pullAll.
+- Task 7: Ruling (Important 1, plan-mandated null-theirs): delete table cursor on resolve so next pull refetches — cost: one full-table pull.
+- Task 7: Ruling (Important 2): SQLSTATE 08/40/53/54/55/57/58 and 42501 retryable; isRejection exported + tested.
+- Task 7: Ruling (Important 3): navigator.locks per db + entry-still-exists guard in pushOutbox txns + stopped flag.
+- Task 8: Ruling D: auth is client-side — browser supabase-js client with localStorage session (works offline; SW-served shell can't do server redirects). (app)/layout guards via getSession(). `src/lib/supabase/server.ts` = `getUserFromRequest(req)` verifying `Authorization: Bearer <access_token>` with auth.getUser(token) — used by /api/places (Task 12). No @supabase/ssr cookie middleware.
+- Task 8: Ruling E: Task 8 establishes design tokens/theme (ui-ux-pro-max skill) in globals.css + small UI primitives (Button, Field, Card) in src/components/ui/ that Tasks 9-13 reuse.
+- Task 8: includes conflicts page (Ruling B from Task 7).
+- Task 8: Ruling (I2): signOut uses supabase `signOut({ scope: 'local' })` (clears local session w/o network) and checks result before deleting DB.
+- Task 8: Ruling (I3): guard falls back to storedUser() whenever getSession yields no session but a stored token exists (not only when !onLine). Revoked-token case surfaces as sync error; owner can sign out.
+- Task 8: Ruling (I4) — APPLIES TO TASKS 9-13: no dynamic path segments; detail/edit pages use search params (/vehicles/edit?id=, /shops/detail?id=, /parts/detail?type=). sw.js keeps a ROUTES list (Tasks 9-13 append their routes); install precaches each route's HTML AND the /_next/static script/css URLs parsed from that HTML. Unknown uncached routes offline → minimal offline page, not the "/" shell.
+- Task 8: Ruling (minor promoted, load-bearing for later forms): Button defaults type="button"; playwright reuseExistingServer false.
+- Task 9: dispatched (implementer a46fd529528579b08, sonnet). Rulings: vehicles/edit?id=, sw ROUTES append, baseline date+odometer defaults.
+- Task 9: Ruling (I5, plan-mandated cross-device default part types): default part type ids are deterministic per owner+lower(name) (UUIDv5-style via SHA-1 Web Crypto, namespace = ownerId); pushOutbox auto-resolves a conflict when mine and theirs are equal on all non-server fields (adopt theirs, no user prompt). — cost: one hashing helper + one branch.
+- Task 9: Ruling (I3): createVehicleWithSchedule runs inside one Dexie rw transaction over all touched tables + outbox (saveRow nests); page save wrapped in try/finally with error message.
+- Task 10: dispatched (BASE 2133a8e, implementer ae41d8932cd1e8c4a, sonnet). Rulings: parts/detail?type=, stableId for new types, atomic logService, uploads.ts uploadPendingBlobs.
+- Task 10: Ruling (I1, also applies to Task 9 logMileage): "lower" comparison done in the vehicle's unit (value < fromKm(highKm, unit)); when the entered value equals fromKm(highKm, unit) store highKm (no understated odometer). Shared helper used by logService and logMileage.
+- Task 10: Ruling (I2): parts detail scoped by vehicle: `/parts/detail?type=&vehicle=`, historyFor({vehicleId, partTypeId}).
+- Task 11: dispatched (BASE e02f612, implementer a196dedf3d69a5140, sonnet). Rulings: schedule?vehicle=, 5 nav tabs, switcher localStorage, batched dashboardData.
+- Task 11: Ruling (I1 sort): overdue sorted by severity = max(daysOver/lead.days, kmOver/lead.distanceKm) desc; due_soon by min(daysLeft/lead.days, kmLeft/lead.distanceKm) asc; missing dimension ignored. Pure exported helper, tested with mixed dated/distance-only rules.
+- Task 11: Ruling (I2 EV): export `ICE_ONLY_PART_TYPES` from templates.ts (Engine oil & filter, Spark plugs, Timing belt, Fuel filter, Air filter, Transmission fluid); Add rule hides them for powertrain 'ev'.
+- Task 12: dispatched (BASE a68837c, implementer ae477faf8b8f5d4a0, sonnet). Rulings: shops/detail?id=, shops/new?id= edit, places route 401/503/400/502 no-store, safeExternalUrl, stableId place:<id>, nearby cache in meta.
+- Task 12: Ruling (I2 plan-mandated, map shows generic Google car-repair search not list pins): accept as designed — list is the source of truth, map is a Google map so terms are met; pin-accurate map needs Maps JS API (cost/bundle) — park, revisit if user asks.
+- Task 12: Ruling (minor promoted, data loss): saveNearbyShop sets notes/messengerUrl only when creating, never overwrites existing values on revive/re-save.
+- Task 12: Ruling (minor promoted): busy guard on nearby Save.
+- Task 13: Ruling (from Task 4 deferred minor): migration 0004 changes push_subscriptions unique(endpoint) → unique(owner_id, endpoint); client upsert onConflict 'owner_id,endpoint'.
+- Task 13: Ruling (I2): ReminderPrefs disabled until the profile row exists locally ("Loading your settings — connect once to sync"); seed form from the real row (reseed while pristine). Avoids default-overwrite AND a version-0 profile insert the server rejects.
+- Task 13: Ruling (minor promoted): empty field must not save as 0 (validation error); unsubscribe deletes row (owner+endpoint) before sub.unsubscribe().
+- Task 14: Ruling (C1): "working push sub" = succeeded THIS run. If push was attempted and sentPush === 0 (any error, not only 404/410), send fallback email in the same run for exactly this run's claimed push lines. If fallback email succeeds, keep the push claims (lines count as delivered) and claim email rows; if it fails, release both. — anti-goal "due service never notified" — cost if wrong: one extra email on a transient push outage.
+- Task 14: Ruling (I2): fallback email limited to this run's push lines (ruleId, dueKey) — no re-sending earlier pushed reminders.
+- Task 14: Ruling (I3): add `server-only` import in src/lib/supabase/admin.ts (install package; alias to empty module in vitest configs).
+- Task 14: Ruling (minor promoted): pagination stops on empty page (robust to lower max_rows); silence/spy console.error in failing-send unit tests; restore process.env.CRON_SECRET after route tests.
+- Task 15: Ruling (I1): fix '' → null at the model layer — logService writes partCondition null when unspecified (type PartCondition | null); verify and fix schedule/vehicle actions so baseline_on, snoozed_until (and other nullable date/number fields) are written as null never ''; remove the supabaseApply hack; unit tests for each. — cost: small.
+- Task 15: Ruling (I2): e2e asserts pending ≥ 1 after offline reload; on reconnect poll first WITHOUT tapping the pill (tap only as fallback after the first poll window).
+- Final: Ruling (C1, plan defect): add delete for odometer readings and service events (event + its items, soft delete) from history/mileage UI; add edit of a service event if cheap — spec "editing or deleting an event fixes reminders".
+- Final: Ruling (I2): confirmLoss counts outbox + conflicts + un-uploaded blobs and names them.
+- Final: Ruling (I3, plan defect): minimal receipt view — thumbnails from local blobs on a service event detail; full image via Storage createSignedUrl when online.
+- Final: Ruling (I4): keep client shouldCreateUser true (the owner must be able to create the first account); README step: after first sign-in turn OFF "Allow new users to sign up" in Supabase Auth; add bucket file_size_limit (10 MB) + allowed_mime_types (image/*) in migration 0005. Server setting is the real control.
+- Final: Ruling (I5): sw.js navigation races network vs ~3 s timer, falls back to cache, network refreshes cache in background.
+- Final: Ruling (minors bundled into the wave, cheap + data-safety): input upper bounds (odometer ≤ 2,000,000; money ≤ 9,999,999,999.99); todayIn invalid tz → Asia/Manila fallback; unsubscribe push on sign-out (best effort); request navigator.storage.persist() after sign-in.
+- Final: parked — 0005 MIME allowlist is jpeg/png/webp/heic, not image/* as ruled; raw HEIF/untyped blobs (compression fallback) never upload — Ruling: park as follow-up (one-line migration 0006 to 'image/*'); photo stays on device and sign-out warns — cost if wrong: some photos stay device-only.
+
+## Deferred follow-ups (reviewed, judged safe to wait)
+
+- Task 4: minor (deferred): profiles check (id = owner_id).
+- Task 4: minor (deferred): reminder_deliveries should be select-only for users → fold into Task 5 revoke.
+- Task 4: minor (deferred): push_subscriptions endpoint globally unique collides across accounts on same browser → consider unique(owner_id, endpoint) in Task 13.
+- Task 4: minor (deferred): integration test users/objects not cleaned up; vitest.int.config.ts CJS warning (.mts rename); migration header comment says "grants"; handle_new_user email goes stale; search_path not pg_temp.
+- Task 4: minor (deferred): anon-select test accepts any error; no negative control that a live duplicate part_type is still rejected; per-table check compares one column.
+- Task 5: minor (deferred): concurrent first insert same id → PK error (use on conflict do nothing).
+- Task 5: minor (deferred): insert column list rebuilt by splitting quoted cols; header comment says one failure message; revoke leaves TRUNCATE/REFERENCES/TRIGGER; default privileges re-grant writes on future tables; non-whitelist/anon tests assert any error.
+- Task 5: minor (deferred): global op_id pk is a harmless existence oracle; applied_ops.owner_id unindexed.
+- Task 6: minor (deferred): no test for mixed live/deleted items on one event; `as any`/unchecked `T` cast in saveRow, unused LocalRow export; explicit undefined in partial overwrites fields; softDelete re-stamps already-deleted rows; linkedEventsFor per-event get loop; events missing locally skipped.
+- Task 7: minor (deferred, FLAG FOR FINAL REVIEW): offset paging in FetchSince can skip a row whose updated_at changes between pages (data-loss path) → keyset paging.
+- Task 7: minor (deferred, FLAG FOR FINAL REVIEW): malformed RPC response (null res / null server_row) throws outside try → entry stuck without attempts++.
+- Task 7: minor (deferred): no attempts cap on persistent non-rejection errors; toCamel breaks on single-char segments; syncNow during a run resolves before follow-up; meta.put in catch can reject → unhandled.
+- Task 7: minor (deferred): classes 54/55/58 untested; apply finishing after stop still writes one txn; no tests for lock/stopped; resolveConflict not under sync lock (narrow cursor re-hide race); unhandled rejection from void run(); stop cleanup current?.db check.
+- Task 8: minor (deferred): sign-in no resend/change-email; raw offline error; conflicts resolve no busy state + `any`; color-scheme missing, unused tokens, SyncPill bg stacking; static cache growth/no fetch timeout; Loading lacks role=status; Home no h1; gen-icons sharp undeclared; lint no-explicit-any in sync/.
+- Task 8: minor (deferred): getSession race timer not cleared/no catch; SW install all-or-nothing, non-ok route silently uncached, redirected responses cacheable, cache.put error → offline page while online; stop() may run twice on sign-out (verify idempotent).
+- Task 9: minor (deferred): confirm dialog focus/stale on date change; step Back regenerates rows; checkbox-on with empty fields still baselines; unit not editable after creation; logMileage test gaps; useToday Manila fallback; high-typo reading flags later readings.
+- Task 9: minor (deferred): sameContent JSON.stringify strictness (safe direction); soft-deleted default part type resurrected by ensurePartTypes; validation errors clear only on next save; actions.ts indentation.
+- Task 10: minor (deferred, FLAG FOR FINAL REVIEW): uploads skipped entirely when any outbox row fails; upload failures silent (no lastError).
+- Task 10: minor (deferred): soft-deleted attachments uploaded/never pruned; blobs.toArray memory; history Load more no busy guard (dup rows) + stale filter append; history refresh stamp misses edits (use useLiveQuery); parallel photo decode memory + silent original fallback; odometer default overwrites typed text; item errors indexed by position; /shops/new dead (Task 12); parts/detail 1000 cap; partsSummary wording vs partReplaced; no e2e for new precached routes.
+- Task 11: minor (deferred): shared odoErr between baseline/snooze forms; interval drift when saving unchanged mi value (convert only if changed); duplicate rule same part+kind allowed; readingsOf called twice; switcher localStorage read in effect (flash); possible stale unit on switch; schedule ignores remembered vehicle / bad ?vehicle silently falls back.
+- Task 11: minor (deferred): ICE filter name-based (custom "Oil" visible); test comment "1 day overdue" inaccurate; ties test depends on ruleDues order.
+- Task 12: minor (deferred): safeExternalUrl allows http for all callers + error text says https; getUserFromRequest throw → 500 not 401; coord accepts whitespace/0x/1e; unbounded address/notes length, Places name not capped; no rate limit on /api/places; stale openNow offline; O(n) googlePlaceId scan.
+- Task 12: minor (deferred): saveNearbyShop get-then-put outside txn; revive wipes owner phone when place has none; resultsLabel computed twice.
+- Task 13: minor (deferred): EnablePush state only from getSubscription (shared browser two accounts); permission 'default' shows blocked msg; no sw.js safeUrl drift test; icon path unverified; unit switch doesn't convert typed distance (UX only).
+- Task 13: minor (deferred): focus ok + navigate throw → extra openWindow; unsubscribe requires signed-in user.
+- Task 14: minor (deferred): touchSub DB error logged as push failure; integration tests order-dependent; three copies of linked-event grouping (repo.ts, queries.ts, due.ts); claim-then-timeout loses key (at-most-once by design); push url '/' not vehicle dashboard.
+- Task 14: minor (deferred): fallback-email lines not counted in r.planned; owner-failure skip has no alert.
+- Task 15: app bug found by e2e — server enum part_condition rejected '' → service item parked. Fixed narrowly in supabaseApply ('' → null). FLAG FOR FINAL REVIEW: other enum/nullable columns may get '' the same way; fix may belong in the form/model.
+- Task 15: minor (deferred): brittle oil-row locator; Mailpit message not deleted; execSync at import time; report says email_otp but code uses magiclink.
+- Final: deferred (can wait, follow-up): keyset pull paging + cursor overlap; reminder job offset paging comment; sent lookback 60 d; consolidate groupLinkedEvents; explicit grants + default privileges revoke; SyncPill error details; build-derived SW VERSION + no query-string caching; duplicate-rule auto-link.
+- Final: parked — 0005 MIME allowlist is jpeg/png/webp/heic, not image/* as ruled; raw HEIF/untyped blobs (compression fallback) never upload — Ruling: park as follow-up (one-line migration 0006 to 'image/*'); photo stays on device and sign-out warns — cost if wrong: some photos stay device-only.
