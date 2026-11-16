@@ -4,8 +4,10 @@ import { Dexie } from 'dexie'
 import { lossMessage, unsyncedCounts, type TalaDb } from '@/lib/local/repo'
 import { getSupabase } from '@/lib/supabase/browser'
 import { unsubscribePush } from '@/lib/push/support'
+import { endLocalMode } from '@/lib/local/localMode'
 
-export type AppUser = { id: string; email: string }
+/** `local`: no account; records stay on this phone and never sync. */
+export type AppUser = { id: string; email: string; local?: boolean }
 const Ctx = createContext<{ db: TalaDb; user: AppUser; stop: () => void } | null>(null)
 
 export const UserDbProvider = ({ db, user, stop, children }: { db: TalaDb; user: AppUser; stop: () => void; children: React.ReactNode }) => (
@@ -27,7 +29,7 @@ const confirmLoss = async (db: TalaDb, what: string) => {
 
 /** Sign out / clear local data. Both ask first when device-only data (changes, conflicts, photos) exists; the local DB is deleted only after confirming. */
 export const useAccount = () => {
-  const { db, stop } = useCtx()
+  const { db, stop, user } = useCtx()
   // Stop sync before closing the DB so a running push/pull never hits a closed database.
   const dropDb = async () => {
     stop()
@@ -46,6 +48,13 @@ export const useAccount = () => {
       window.location.replace('/sign-in')
     },
     clearLocalData: async () => {
+      if (user.local) {
+        if (!window.confirm('Delete every record on this phone? You have no account, so this cannot be undone.')) return
+        stop()
+        db.close()
+        await endLocalMode()
+        return window.location.replace('/sign-in')
+      }
       if (!(await confirmLoss(db, 'Clear local data'))) return
       await dropDb()
       window.location.reload() // session kept; the app reopens an empty DB and re-syncs

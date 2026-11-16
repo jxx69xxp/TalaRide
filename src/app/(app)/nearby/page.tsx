@@ -56,7 +56,7 @@ export default function Nearby() {
         if (!at) setMsg('Could not get your location, so results are not limited to near you.')
       }
       const token = (await getSupabase().auth.getSession()).data.session?.access_token
-      if (!token) return setMsg('Sign in again to search.')
+      if (!token) return setMsg(user.local ? 'Nearby search needs an account. Sign in from Settings to use it.' : 'Sign in again to search.')
       const params = new URLSearchParams()
       if (at) { params.set('lat', String(at.lat)); params.set('lng', String(at.lng)) }
       if (q.trim()) params.set('q', q.trim())

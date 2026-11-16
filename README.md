@@ -39,7 +39,10 @@ Add and verify a sender domain in Resend (DNS records), create an API key (`RESE
 1. Create a project at supabase.com.
 2. `npx supabase link --project-ref <ref>`, then `npx supabase db push` to apply `supabase/migrations`.
 3. Auth > Email Templates: the app asks for a 6-digit code, so put `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates (for example "Your TalaRide code: {{ .Token }}"). The default templates only send a link.
-4. Auth > URL Configuration: set the Site URL to your Vercel URL.
+4. Auth > URL Configuration: set the Site URL to your Vercel URL, and add `<your Vercel URL>/sign-in` under Redirect URLs (Google and Apple sign-in return there).
+4a. Optional, Google sign-in: in Google Cloud, create an OAuth client (type "Web application") with the redirect URI Supabase shows under Authentication → Sign In / Providers → Google, then paste its Client ID and secret there and turn Google on. Until it is on, the app's Google button says the option isn't set up.
+4b. Optional, Apple sign-in: needs a paid Apple Developer account. Create a Services ID and key as Supabase's Apple provider page describes, then turn Apple on. Same fallback message until then.
+4c. Passwords are optional: a user signs in with an email code once, then sets a password in Settings. "Forgot password" means signing in with a code and setting a new one.
 5. **After you sign in the first time, turn OFF Authentication → Sign In / Providers → Allow new users to sign up in Supabase.** The app lets anyone request a sign-in code (that is how the owner creates the account once); leaving sign-up open lets strangers create accounts and fill your database and Storage. Migration `0005_storage_limits.sql` also caps receipt uploads to images of 10 MB or less.
 
 ## Vercel deploy
@@ -74,4 +77,5 @@ Needs iOS 16.4 or later. Open the site in Safari, Share > **Add to Home Screen**
 - Most pages have no browser e2e yet; only sign-in/shell and the offline log-and-sync path are covered end to end.
 - The Nearby map embeds a generic Google Maps search, not pins for the exact results listed.
 - Reminders are batched once a day (08:00 Manila), not real time.
+- "Use without an account" keeps records only in that browser (no sync, reminders, push or nearby search). Signing in later moves them into the account and uploads them.
 - Local sign-in emails carry the 6-digit code (`supabase/templates/otp.html`); read them in Mailpit at http://127.0.0.1:55324. Open the app at http://127.0.0.1:3000, the address local Supabase redirects to.

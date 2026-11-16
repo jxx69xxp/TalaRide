@@ -43,8 +43,7 @@ test('offline service log survives reload, syncs online, and updates the schedul
   await page.goto('/sign-in')
   await page.getByLabel('Email').fill(email)
   await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('6-digit code').fill(await otpFor())
-  await page.getByRole('button', { name: 'Verify' }).click()
+  await page.getByLabel('6-digit code').fill(await otpFor()) // the 6th digit submits on its own
   await expect(page).toHaveURL(/\/$/)
 
   // Add a gas vehicle; engine oil: every 6 months, last done 2026-05-01 at 10000 km.

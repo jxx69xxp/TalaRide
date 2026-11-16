@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { openUserDb, type TalaDb } from '@/lib/local/repo'
+import { adoptLocalData, getLocalUserId } from '@/lib/local/localMode'
 import { getSupabase } from '@/lib/supabase/browser'
 import { startSync } from '@/lib/sync/engine'
 import { UserDbProvider, type AppUser } from '@/components/UserDbProvider'
 import { SyncPill } from '@/components/SyncPill'
+import { Splash } from '@/components/Splash'
 
 const NAV = [['/', 'Home'], ['/history', 'History'], ['/parts', 'Parts'], ['/shops', 'Shops'], ['/settings', 'Settings']] as const
 
@@ -26,6 +28,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const path = usePathname()
   const [ready, setReady] = useState<{ db: TalaDb; user: AppUser; stop: () => void } | null>(null)
+  const [step, setStep] = useState<'session' | 'records' | 'moving'>('session')
 
   useEffect(() => {
     const supabase = getSupabase()
@@ -33,16 +36,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     let cancelled = false
     // Offline, an expired token makes getSession retry its refresh for a long time; don't block the shell on it.
     const noSession = new Promise<{ data: { session: null } }>((r) => setTimeout(() => r({ data: { session: null } }), 2000))
-    void Promise.race([supabase.auth.getSession(), noSession]).then(({ data }) => {
+    void Promise.race([supabase.auth.getSession(), noSession]).then(async ({ data }) => {
       if (cancelled) return
       const u = data.session?.user
-      const user = u ? { id: u.id, email: u.email ?? '' } : storedUser()
-      if (!user) return router.replace('/sign-in')
-      const db = openUserDb(user.id)
-      stop = startSync(db, supabase)
+      const user: AppUser | null = u ? { id: u.id, email: u.email ?? '' } : storedUser()
+      const localId = getLocalUserId()
+      if (!user && !localId) return router.replace('/sign-in')
+      if (user && localId) {
+        // Signed in after using the app without an account: move those records into the account.
+        setStep('moving')
+        await adoptLocalData(user.id)
+        if (cancelled) return
+      }
+      setStep('records')
+      const me: AppUser = user ?? { id: localId!, email: '', local: true }
+      const db = openUserDb(me.id)
+      if (!me.local) stop = startSync(db, supabase)
       // Ask the browser not to evict IndexedDB (device-only data lives there). Best effort.
       try { void navigator.storage?.persist?.().catch(() => {}) } catch {}
-      setReady({ db, user, stop })
+      setReady({ db, user: me, stop })
     })
     const { data: sub } = supabase.auth.onAuthStateChange((ev) => ev === 'SIGNED_OUT' && router.replace('/sign-in'))
     return () => {
@@ -52,11 +64,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [router])
 
-  if (!ready) return <p className="p-6 text-muted">Loading…</p>
+  if (!ready) return <Splash step={step} />
   return (
     <UserDbProvider db={ready.db} user={ready.user} stop={ready.stop}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-bg px-4 py-2">
-        <span className="font-semibold text-primary">TalaRide</span>
+        <span className="flex items-center gap-2">
+          <img src="/icons/icon-192.png" alt="" width={28} height={28} className="rounded-lg" />
+          <span className="font-mono text-sm font-bold uppercase tracking-wider text-primary">TalaRide</span>
+        </span>
         <SyncPill />
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 p-4 pb-24">{children}</main>
