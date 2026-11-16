@@ -40,6 +40,7 @@ Add and verify a sender domain in Resend (DNS records), create an API key (`RESE
 2. `npx supabase link --project-ref <ref>`, then `npx supabase db push` to apply `supabase/migrations`.
 3. Auth > Email Templates: the app asks for a 6-digit code, so put `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates (for example "Your TalaRide code: {{ .Token }}"). The default templates only send a link.
 4. Auth > URL Configuration: set the Site URL to your Vercel URL.
+5. **After you sign in the first time, turn OFF Authentication → Sign In / Providers → Allow new users to sign up in Supabase.** The app lets anyone request a sign-in code (that is how the owner creates the account once); leaving sign-up open lets strangers create accounts and fill your database and Storage. Migration `0005_storage_limits.sql` also caps receipt uploads to images of 10 MB or less.
 
 ## Vercel deploy
 

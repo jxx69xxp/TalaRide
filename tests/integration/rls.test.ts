@@ -98,6 +98,13 @@ describe('schema RLS and storage', () => {
     expect(bad.error).not.toBeNull()
   })
 
+  it('attachments bucket only takes images up to 10 MB', async () => {
+    const up = (name: string, blob: Blob) => A.client.storage.from('attachments').upload(`${A.id}/${name}`, blob)
+    expect((await up('ok.png', new Blob(['x'], { type: 'image/png' }))).error).toBeNull()
+    expect((await up('a.txt', new Blob(['x'], { type: 'text/plain' }))).error).not.toBeNull()
+    expect((await up('big.jpg', new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: 'image/jpeg' }))).error).not.toBeNull()
+  })
+
   it('push_subscriptions are owner-scoped', async () => {
     const r = await A.client.from('push_subscriptions').insert({
       owner_id: A.id, endpoint: `https://e/${randomUUID()}`, p256dh: 'k', auth: 'a',
