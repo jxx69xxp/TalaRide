@@ -1,5 +1,5 @@
 'use client'
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useUserDb } from '@/components/UserDbProvider'
 import { todayIn } from '@/lib/domain/dates'
@@ -39,4 +39,23 @@ export function Select({ label, children, ...props }: React.SelectHTMLAttributes
       <select id={id} {...props} className="min-h-tap rounded-card border border-border bg-surface px-3 text-text">{children}</select>
     </div>
   )
+}
+
+const LAST = 'talaride:lastVehicle'
+/** Vehicle shown on the dashboard: the explicit pick, else the remembered one, else the first by nickname. */
+export const useChosenVehicle = (vehicles: Vehicle[] | undefined) => {
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => { try { setPicked(localStorage.getItem(LAST)) } catch {} }, [])
+  const sorted = vehicles && [...vehicles].sort((a, b) => a.nickname.localeCompare(b.nickname))
+  const vehicle = sorted?.find((v) => v.id === picked) ?? sorted?.[0]
+  const choose = (id: string) => { setPicked(id); try { localStorage.setItem(LAST, id) } catch {} }
+  return { vehicle, sorted, choose }
+}
+
+export const DEFAULT_LEAD = { days: 7, distanceKm: 500 }
+/** Lead times and timezone from the profile, with defaults until it has synced. */
+export const useProfilePrefs = (): { tz: string; lead: { days: number; distanceKm: number } } => {
+  const db = useUserDb()
+  const p = useLiveQuery(async () => (await db.table('profiles').toCollection().first()) as Profile | undefined, [db])
+  return { tz: p?.timezone || DEFAULT_TZ, lead: p ? { days: p.leadDays ?? 7, distanceKm: p.leadDistanceKm ?? 500 } : DEFAULT_LEAD }
 }

@@ -1,0 +1,51 @@
+import { resolveOdometer, toKm, type Unit } from '@/lib/domain/units'
+import type { PartType, ServiceRule } from '@/lib/domain/types'
+import { saveRow, type TalaDb } from '@/lib/local/repo'
+import { requestSync } from '@/lib/sync/engine'
+
+/** Inspect rules always read "Inspect …". */
+export const ruleLabel = (r: Pick<ServiceRule, 'name' | 'kind'>): string =>
+  r.kind === 'inspect' && !/^inspect\b/i.test(r.name) ? `Inspect ${r.name}` : r.name
+
+export type IntervalErrors = { months?: string; distance?: string }
+/** Each is a positive integer or empty; at least one is required. */
+export const parseInterval = (months: string, distance: string):
+  { ok: true; months: number | null; distance: number | null } | { ok: false; errors: IntervalErrors } => {
+  const errors: IntervalErrors = {}
+  const one = (s: string, k: keyof IntervalErrors) => {
+    s = s.trim()
+    if (!s) return null
+    if (!/^\d+$/.test(s) || Number(s) < 1) { errors[k] = 'Enter a whole number above 0, or leave empty'; return null }
+    return Number(s)
+  }
+  const m = one(months, 'months')
+  const d = one(distance, 'distance')
+  if (!errors.months && !errors.distance && m == null && d == null) errors.months = 'Set months, distance or both'
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, months: m, distance: d }
+}
+
+const patch = async (db: TalaDb, ownerId: string, id: string, p: Partial<ServiceRule>) => {
+  await saveRow<ServiceRule>(db, 'service_rules', { id, ...p }, ownerId)
+  requestSync()
+}
+
+export const saveInterval = (db: TalaDb, ownerId: string, ruleId: string, unit: Unit, months: number | null, distance: number | null) =>
+  patch(db, ownerId, ruleId, { intervalMonths: months, intervalDistanceKm: distance == null ? null : toKm(distance, unit) })
+
+export const setRuleActive = (db: TalaDb, ownerId: string, ruleId: string, active: boolean) => patch(db, ownerId, ruleId, { active })
+export const clearSnooze = (db: TalaDb, ownerId: string, ruleId: string) => patch(db, ownerId, ruleId, { snoozedUntil: null })
+
+export const saveBaseline = (db: TalaDb, ownerId: string, rule: ServiceRule, unit: Unit, on: string, odometer: number) =>
+  patch(db, ownerId, rule.id, { baselineOn: on, baselineOdometerKm: resolveOdometer(odometer, unit, rule.baselineOdometerKm ?? null).km })
+
+export const addRule = async (
+  db: TalaDb, ownerId: string, vehicleId: string, unit: Unit,
+  r: { part: PartType; kind: 'replace' | 'inspect'; months: number | null; distance: number | null },
+) => {
+  await saveRow<ServiceRule>(db, 'service_rules', {
+    vehicleId, partTypeId: r.part.id, name: `${r.kind === 'inspect' ? 'Inspect' : 'Replace'} ${r.part.name.toLowerCase()}`, kind: r.kind,
+    intervalMonths: r.months, intervalDistanceKm: r.distance == null ? null : toKm(r.distance, unit),
+    baselineOn: null, baselineOdometerKm: null, snoozedUntil: null, active: true,
+  }, ownerId)
+  requestSync()
+}

@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { useAccount, useUser } from '@/components/UserDbProvider'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -9,6 +10,9 @@ export default function Settings() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Settings</h1>
+      <Card>
+        <Link href="/vehicles" className="flex min-h-tap items-center text-primary">Vehicles</Link>
+      </Card>
       <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">Account</h2>
         <p className="text-muted">Signed in as <span className="text-text">{email}</span></p>
