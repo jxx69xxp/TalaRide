@@ -1,3 +1,4 @@
+import { ICE_ONLY_PART_TYPES, type Powertrain } from '@/lib/domain/templates'
 import { resolveOdometer, toKm, type Unit } from '@/lib/domain/units'
 import type { PartType, ServiceRule } from '@/lib/domain/types'
 import { saveRow, type TalaDb } from '@/lib/local/repo'
@@ -49,3 +50,6 @@ export const addRule = async (
   }, ownerId)
   requestSync()
 }
+
+export const partTypesForRules = (parts: PartType[], powertrain: Powertrain): PartType[] =>
+  powertrain === 'ev' ? parts.filter((p) => !ICE_ONLY_PART_TYPES.includes(p.name)) : parts

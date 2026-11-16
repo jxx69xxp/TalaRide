@@ -1,3 +1,4 @@
+import { daysBetween } from '@/lib/domain/dates'
 import { computeDue, type DueResult, type LinkedEvent } from '@/lib/domain/due'
 import type { Reading } from '@/lib/domain/odometer'
 import { estimateOdometer } from '@/lib/domain/odometer'
@@ -86,19 +87,27 @@ const readingsOf = async (db: TalaDb, vehicleId: string): Promise<Reading[]> =>
   ((await db.table('odometer_readings').where('vehicleId').equals(vehicleId).toArray()) as OdometerReading[])
     .map((r) => ({ readOn: r.readOn, valueKm: r.valueKm, flaggedLower: r.flaggedLower, deleted: !!r.deletedAt }))
 
-const NONE = '9999-12-31'
-/** Earliest due date first (undated last); ties by the nearer odometer target. */
-const bySoonest = (a: RuleDue, b: RuleDue) =>
-  (a.due.nextDueDate ?? NONE).localeCompare(b.due.nextDueDate ?? NONE) ||
-  (a.due.nextDueOdometerKm ?? Infinity) - (b.due.nextDueOdometerKm ?? Infinity) || 0
+/**
+ * Single comparable number per rule. Overdue: how far past due, in lead-sized steps (higher = worse).
+ * Due soon: how close, in lead-sized steps (lower = sooner). A missing dimension is ignored.
+ */
+export const urgency = (due: DueResult, today: string, lead: Lead): number => {
+  const odo = due.estimatedOdometerKm ?? due.lastDoneOdometerKm
+  const days = due.nextDueDate ? daysBetween(today, due.nextDueDate) : null // negative when overdue
+  const km = due.nextDueOdometerKm != null && odo != null ? due.nextDueOdometerKm - odo : null
+  const ld = Math.max(1, lead.days), lk = Math.max(1, lead.distanceKm)
+  if (due.status === 'overdue') return Math.max(days != null ? -days / ld : -Infinity, km != null ? -km / lk : -Infinity)
+  return Math.min(days != null ? days / ld : Infinity, km != null ? km / lk : Infinity)
+}
 
 export const dashboardData = async (db: TalaDb, vehicleId: string, today: string, lead: Lead) => {
   const dues = await ruleDues(db, vehicleId, today, lead)
   const readings = (await readingsOf(db, vehicleId)).filter((r) => !r.deleted && !r.flaggedLower)
     .sort((a, b) => b.readOn.localeCompare(a.readOn) || b.valueKm - a.valueKm)
-  const of = (s: string) => dues.filter((d) => d.due.status === s).sort(bySoonest)
+  const of = (s: string) => dues.filter((d) => d.due.status === s)
+  const u = (d: RuleDue) => urgency(d.due, today, lead)
   return {
-    overdue: of('overdue'), dueSoon: of('due_soon'), needsSetup: of('needs_setup'),
+    overdue: of('overdue').sort((a, b) => u(b) - u(a)), dueSoon: of('due_soon').sort((a, b) => u(a) - u(b)), needsSetup: of('needs_setup'),
     latestReading: readings[0] ?? null,
     estimate: estimateOdometer(readings, today),
     recent: await historyFor(db, { vehicleId, limit: 5 }),

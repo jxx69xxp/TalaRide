@@ -4,8 +4,9 @@ import Dexie from 'dexie'
 import { openUserDb, saveRow, softDelete, type TalaDb } from '@/lib/local/repo'
 import { createVehicleWithSchedule, logMileage } from '@/features/vehicles/actions'
 import { logService } from '@/features/service/actions'
-import { dashboardData, snoozeRule } from '@/features/service/queries'
+import { dashboardData, snoozeRule, urgency } from '@/features/service/queries'
 import { stableId } from '@/lib/local/ids'
+import type { DueResult } from '@/lib/domain/due'
 import type { ServiceRule } from '@/lib/domain/types'
 
 let db: TalaDb
@@ -93,5 +94,57 @@ describe('dashboardData', () => {
     const r = await dashboardData(db, vid, TODAY, LEAD)
     expect(r.overdue.map((x) => x.rule.id)).toEqual([a.id])
     expect(r.overdue[0].due.lastDoneOn).toBe('2025-01-01')
+  })
+})
+
+describe('no cross-rule leakage', () => {
+  it('each event only affects the rule it is linked to', async () => {
+    const p1 = await stableId(U, 'air filter')
+    const p2 = await stableId(U, 'coolant')
+    const a = await rule({ name: 'A', partTypeId: p1, baselineOn: '2025-01-01' })
+    const b = await rule({ name: 'B', partTypeId: p2, baselineOn: '2025-01-01' })
+    await logService(db, U, { vehicleId: vid, date: '2026-05-30', odometer: 1100, category: 'maintenance', laborCost: 0, items: [{ partTypeId: p1, partReplaced: true, cost: 1 }] })
+    await logService(db, U, { vehicleId: vid, date: '2025-02-01', odometer: 1050, category: 'maintenance', laborCost: 0, items: [{ partTypeId: p2, partReplaced: true, cost: 1 }] })
+    const r = await dashboardData(db, vid, TODAY, LEAD)
+    expect(r.overdue.map((x) => x.rule.id)).toEqual([b.id])
+    expect(r.overdue[0].due.lastDoneOn).toBe('2025-02-01')
+    expect(r.overdue.find((x) => x.rule.id === a.id)).toBeUndefined()
+  })
+})
+
+const due = (o: Partial<DueResult>): DueResult => ({
+  status: 'overdue', lastDoneOn: null, lastDoneOdometerKm: null, nextDueDate: null, nextDueOdometerKm: null,
+  estimatedOdometerKm: null, odometerProjected: false, ...o,
+})
+
+describe('urgency / sort', () => {
+  it('overdue: 5000 km over (distance-only) outranks 1 day over (dated)', async () => {
+    const day = await rule({ name: 'Dated', baselineOn: '2025-12-01' }) // 1 day overdue today
+    const km = await rule({ name: 'Km', intervalMonths: null, intervalDistanceKm: 5000, baselineOn: '2026-01-01', baselineOdometerKm: 0 })
+    await logMileage(db, U, vid, '2026-05-30', 10000, false)
+    const r = await dashboardData(db, vid, TODAY, LEAD)
+    expect(r.overdue.map((x) => x.rule.id)).toEqual([km.id, day.id])
+  })
+
+  it('overdue severity is the larger of the date and distance ratios', () => {
+    const d = due({ nextDueDate: '2026-05-25', nextDueOdometerKm: 1000, estimatedOdometerKm: 1500 }) // 7d/7=1, 500/500=1
+    expect(urgency(d, TODAY, LEAD)).toBe(1)
+    expect(urgency(due({ nextDueOdometerKm: 1000, estimatedOdometerKm: 6000 }), TODAY, LEAD)).toBe(10)
+    expect(urgency(due({ nextDueOdometerKm: 1000, lastDoneOdometerKm: 3000 }), TODAY, LEAD)).toBe(4) // fallback odometer
+  })
+
+  it('due soon: orders a dated and a distance-only rule by closeness', async () => {
+    const dated = await rule({ name: 'Dated', baselineOn: '2025-12-05' }) // due 06-05: 4d left = 0.57
+    const km = await rule({ name: 'Km', intervalMonths: null, intervalDistanceKm: 5000, baselineOn: '2026-01-01', baselineOdometerKm: 0 })
+    await logMileage(db, U, vid, TODAY, 4900, false) // 100 km left = 0.2
+    const r = await dashboardData(db, vid, TODAY, LEAD)
+    expect(r.dueSoon.map((x) => x.rule.id)).toEqual([km.id, dated.id])
+  })
+
+  it('ties keep a stable (name) order', async () => {
+    const b = await rule({ name: 'B', baselineOn: '2025-12-01' })
+    const a = await rule({ name: 'A', baselineOn: '2025-12-01' })
+    const r = await dashboardData(db, vid, TODAY, LEAD)
+    expect(r.overdue.map((x) => x.rule.id)).toEqual([a.id, b.id])
   })
 })

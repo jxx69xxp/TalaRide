@@ -10,9 +10,10 @@ import { Field } from '@/components/ui/Field'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { todayIn } from '@/lib/domain/dates'
 import { formatDistance, fromKm, type Unit } from '@/lib/domain/units'
+import type { Powertrain } from '@/lib/domain/templates'
 import type { PartType } from '@/lib/domain/types'
 import { ruleDues, snoozeRule, type RuleDue } from '@/features/service/queries'
-import { addRule, clearSnooze, parseInterval, ruleLabel, saveBaseline, saveInterval, setRuleActive, type IntervalErrors } from '@/features/service/schedule'
+import { addRule, clearSnooze, partTypesForRules, parseInterval, ruleLabel, saveBaseline, saveInterval, setRuleActive, type IntervalErrors } from '@/features/service/schedule'
 import { Select, useProfilePrefs, useVehicles } from '@/features/vehicles/shared'
 
 const STATUS: Record<string, string> = {
@@ -125,10 +126,11 @@ function RuleCard({ item, unit, today }: { item: RuleDue; unit: Unit; today: str
   )
 }
 
-function AddRule({ vehicleId, unit }: { vehicleId: string; unit: Unit }) {
+function AddRule({ vehicleId, unit, powertrain }: { vehicleId: string; unit: Unit; powertrain: Powertrain }) {
   const db = useUserDb()
   const { id: owner } = useUser()
-  const parts = useLiveQuery(async () => ((await db.table('part_types').toArray()) as PartType[]).filter((p) => !p.deletedAt).sort((a, b) => a.name.localeCompare(b.name)), [db]) ?? []
+  const allParts = useLiveQuery(async () => ((await db.table('part_types').toArray()) as PartType[]).filter((p) => !p.deletedAt).sort((a, b) => a.name.localeCompare(b.name)), [db]) ?? []
+  const parts = partTypesForRules(allParts, powertrain)
   const [open, setOpen] = useState(false)
   const [partId, setPartId] = useState('')
   const [kind, setKind] = useState<'replace' | 'inspect'>('replace')
@@ -168,7 +170,7 @@ function Schedule() {
       <h1 className="text-xl font-semibold">Schedule · {vehicle.nickname}</h1>
       {dues!.length === 0 && <EmptyState title="No rules yet">Add a rule to start tracking.</EmptyState>}
       {dues!.map((d) => <RuleCard key={d.rule.id} item={d} unit={vehicle.unit} today={today} />)}
-      <AddRule vehicleId={vehicle.id} unit={vehicle.unit} />
+      <AddRule vehicleId={vehicle.id} unit={vehicle.unit} powertrain={vehicle.powertrain} />
       <Link href="/" className="flex min-h-tap items-center text-primary">Back to dashboard</Link>
     </div>
   )

@@ -14,6 +14,9 @@ export const DEFAULT_PART_TYPES = [
   'Timing belt', 'Hybrid system coolant', 'HV battery', 'Tires', 'Wipers', 'Bulbs',
 ]
 
+/** Part types that make no sense on an EV; hidden from Add rule. */
+export const ICE_ONLY_PART_TYPES = ['Engine oil & filter', 'Spark plugs', 'Timing belt', 'Fuel filter', 'Air filter', 'Transmission fluid']
+
 const t = (
   partType: string, name: string, kind: 'replace' | 'inspect',
   intervalMonths: number | null, intervalDistanceKm: number | null, optional?: boolean,
