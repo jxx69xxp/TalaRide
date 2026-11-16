@@ -42,7 +42,7 @@ function InputRow({ icon, label, tag, labelIcon, id, trailing, ...props }: React
       <div className="relative flex items-center">
         <Icon name={icon} className="pointer-events-none absolute left-3.5 size-5 text-muted" />
         <input id={id} {...props}
-          className="h-13 w-full rounded-xl bg-surface-low pl-11 pr-11 text-text outline-none transition placeholder:text-muted/60 focus:bg-surface-high focus-visible:ring-2 focus-visible:ring-primary" />
+          className="h-12 w-full rounded-xl border border-border-strong bg-surface pl-11 pr-11 text-text shadow-sm outline-none transition placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/25" />
         {trailing}
       </div>
     </div>

@@ -9,8 +9,20 @@ import { startSync } from '@/lib/sync/engine'
 import { UserDbProvider, type AppUser } from '@/components/UserDbProvider'
 import { SyncPill } from '@/components/SyncPill'
 import { Splash } from '@/components/Splash'
+import { Icon } from '@/components/ui/Icon'
 
-const NAV = [['/', 'Home'], ['/history', 'History'], ['/parts', 'Parts'], ['/shops', 'Shops'], ['/settings', 'Settings']] as const
+const NAV = [
+  ['/', 'Garage', 'car'], ['/service', 'Service', 'build'], ['/schedule', 'Schedule', 'event'],
+  ['/shops', 'Shops', 'location'], ['/settings', 'Settings', 'tune'],
+] as const
+
+/** Header subtitle per section; the first matching prefix wins. */
+const SECTIONS: [string, string][] = [
+  ['/service/new', 'Log Service Entry'], ['/service', 'Service And Parts'], ['/parts', 'Service And Parts'],
+  ['/schedule', 'Maintenance Schedule'], ['/shops', 'Shops'], ['/vehicles', 'My Garage'], ['/mileage', 'Log Mileage'],
+  ['/checklist', 'Pre-Trip Check'], ['/settings', 'Settings & Sync'], ['/conflicts', 'Review Changes'], ['/', 'Garage'],
+]
+const sectionFor = (path: string) => SECTIONS.find(([p]) => (p === '/' ? path === '/' : path.startsWith(p)))?.[1] ?? 'Garage'
 
 /** getSession() reads localStorage; an expired token can't refresh offline (getSession then returns no session), so fall back to the stored user. */
 const storedUser = (): AppUser | null => {
@@ -67,23 +79,38 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (!ready) return <Splash step={step} />
   return (
     <UserDbProvider db={ready.db} user={ready.user} stop={ready.stop}>
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-bg px-4 py-2">
-        <span className="flex items-center gap-2">
-          <img src="/icons/icon-192.png" alt="" width={28} height={28} className="rounded-lg" />
-          <span className="font-mono text-sm font-bold uppercase tracking-wider text-primary">TalaRide</span>
-        </span>
-        <SyncPill />
+      <header className="sticky top-0 z-40 border-b border-border bg-surface/90 pt-[env(safe-area-inset-top)] shadow-sm backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-xl items-center justify-between gap-2 px-4">
+          <Link href="/" className="flex min-w-0 items-center gap-2">
+            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="shrink-0 rounded-lg" />
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate font-display text-lg font-bold tracking-tight">TalaRide</span>
+              <span className="truncate text-xs text-muted">{sectionFor(path)}</span>
+            </span>
+          </Link>
+          <span className="flex shrink-0 items-center gap-2">
+            <SyncPill />
+            <Link href="/settings" aria-label="Settings and account"
+              className="flex size-9 items-center justify-center rounded-full bg-surface-high text-muted ring-2 ring-border">
+              <Icon name="person" className="size-5" />
+            </Link>
+          </span>
+        </div>
       </header>
-      <main className="mx-auto w-full max-w-xl flex-1 p-4 pb-24">{children}</main>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)]">
-        <ul className="mx-auto flex max-w-xl">
-          {NAV.map(([href, label]) => {
-            const active = href === '/' ? path === '/' : path.startsWith(href)
+      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-28 pt-4">{children}</main>
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.05)] backdrop-blur-xl">
+        <ul className="mx-auto flex h-16 max-w-xl items-center justify-around px-1">
+          {NAV.map(([href, label, icon]) => {
+            const active = href === '/' ? path === '/' || path.startsWith('/vehicles') || path.startsWith('/mileage') || path.startsWith('/checklist')
+              : href === '/service' ? path.startsWith('/service') || path.startsWith('/parts') || path.startsWith('/history')
+              : href === '/shops' ? path.startsWith('/shops') || path.startsWith('/nearby')
+              : path.startsWith(href)
             return (
-              <li key={href} className="flex-1">
+              <li key={href}>
                 <Link href={href} aria-current={active ? 'page' : undefined}
-                  className={`flex min-h-14 items-center justify-center text-sm ${active ? 'font-semibold text-primary' : 'text-muted'}`}>
-                  {label}
+                  className={`flex min-h-12 min-w-14 flex-col items-center justify-center rounded-lg px-1 ${active ? 'font-bold text-primary' : 'text-muted'}`}>
+                  <Icon name={icon} className="size-6" />
+                  <span className="mt-0.5 text-[11px] leading-none">{label}</span>
                 </Link>
               </li>
             )

@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from 'next'
-import { JetBrains_Mono, Plus_Jakarta_Sans, Space_Grotesk } from 'next/font/google'
+import { Chivo, JetBrains_Mono, Work_Sans } from 'next/font/google'
 import './globals.css'
 
-const body = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-body' })
-const heading = Space_Grotesk({ subsets: ['latin'], weight: ['600', '700'], variable: '--font-heading' })
-const code = JetBrains_Mono({ subsets: ['latin'], weight: ['600', '700'], variable: '--font-code' })
+const body = Work_Sans({ subsets: ['latin'], variable: '--font-body' })
+const heading = Chivo({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-heading' })
+const code = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-code' })
 
 export const metadata: Metadata = {
   title: 'TalaRide',
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   icons: { apple: '/icons/icon-192.png' },
 }
 
-export const viewport: Viewport = { themeColor: '#903f00', width: 'device-width', initialScale: 1 }
+export const viewport: Viewport = { themeColor: '#b45309', width: 'device-width', initialScale: 1 }
 
 const register = `if('serviceWorker' in navigator&&${JSON.stringify(process.env.NODE_ENV === 'production')})addEventListener('load',()=>navigator.serviceWorker.register('/sw.js'))`
 
