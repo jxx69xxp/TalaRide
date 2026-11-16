@@ -6,14 +6,13 @@ import { Card } from '@/components/ui/Card'
 import { Field } from '@/components/ui/Field'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { getSupabase } from '@/lib/supabase/browser'
-import { directionsUrl, type ShopCandidate } from '@/lib/places/map'
+import { directionsUrl, resultsLabel, type ShopCandidate } from '@/lib/places/map'
 import { saveNearbyShop } from '@/features/shops/actions'
 
 type Last = { at: string; results: ShopCandidate[] }
 type Pt = { lat: number; lng: number }
 const KEY = 'nearby:last'
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })
 
 const locate = (): Promise<Pt | null> =>
   new Promise((resolve) => {
@@ -32,6 +31,7 @@ export default function Nearby() {
   const [last, setLast] = useState<Last | null>(null)
   const [live, setLive] = useState(false) // results on screen came from this session's search
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const embedKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY
 
@@ -76,10 +76,15 @@ export default function Nearby() {
   }
 
   const save = async (c: ShopCandidate) => {
+    if (saving) return
+    setSaving(true)
+    setMsg(null)
     try {
       router.push(`/shops/detail?id=${encodeURIComponent(await saveNearbyShop(db, user.id, c))}`)
     } catch (e) {
       setMsg(`Could not save: ${(e as Error).message}`)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -101,13 +106,13 @@ export default function Nearby() {
           src={`https://www.google.com/maps/embed/v1/search?key=${encodeURIComponent(embedKey)}&q=car+repair${pt ? `&center=${pt.lat},${pt.lng}` : ''}&zoom=14`}
         />
       )}
-      {last && <p className="text-sm text-muted">{online && live ? `${last.results.length} results` : `Results from ${hhmm(last.at)} (offline)`}</p>}
+      {last && resultsLabel(online, live, last.at) && <p className="text-sm text-muted">{resultsLabel(online, live, last.at)}</p>}
       {last?.results.map((c) => (
         <Card key={c.placeId} className="flex flex-col gap-1">
           <p className="font-medium">{c.name}</p>
-          <p className="text-sm text-muted">{[c.address, c.rating != null && `${c.rating}★`, c.openNow != null && (c.openNow ? 'Open now' : 'Closed')].filter(Boolean).join(' · ')}</p>
+          <p className="text-sm text-muted">{[c.address, c.rating != null && `${c.rating}★`, live && online && c.openNow != null && (c.openNow ? 'Open now' : 'Closed')].filter(Boolean).join(' · ')}</p>
           <div className="flex gap-2">
-            <Button onClick={() => void save(c)}>Save to my shops</Button>
+            <Button disabled={saving} onClick={() => void save(c)}>Save to my shops</Button>
             <a className="flex min-h-tap items-center px-2 text-primary" href={directionsUrl(c.lat, c.lng)} {...ext}>Directions</a>
           </div>
         </Card>

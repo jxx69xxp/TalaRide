@@ -29,3 +29,8 @@ export const safeExternalUrl = (raw: string): string | null => {
 
 /** tel: link keeping only digits, +, - and spaces. */
 export const telHref = (phone: string): string => `tel:${phone.replace(/[^\d+\- ]/g, '')}`
+
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })
+/** Label above the result list; null when the results are fresh from this session's search. */
+export const resultsLabel = (online: boolean, live: boolean, at: string): string | null =>
+  !online ? `Results from ${hhmm(at)} (offline)` : live ? null : `Last results from ${hhmm(at)}`

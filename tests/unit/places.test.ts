@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dexie from 'dexie'
-import { directionsUrl, mapPlaces, safeExternalUrl, telHref } from '@/lib/places/map'
+import { directionsUrl, mapPlaces, resultsLabel, safeExternalUrl, telHref } from '@/lib/places/map'
 import { openUserDb, type TalaDb } from '@/lib/local/repo'
 import { saveNearbyShop } from '@/features/shops/actions'
 
@@ -112,6 +112,16 @@ describe('urls', () => {
   it('telHref strips unsafe chars', () => expect(telHref('+63 (2) 8123-4567;x')).toBe('tel:+63 2 8123-4567'))
 })
 
+describe('resultsLabel', () => {
+  const at = '2026-01-01T06:02:00Z'
+  it('offline / cached online / live', () => {
+    expect(resultsLabel(false, true, at)).toMatch(/^Results from .+ \(offline\)$/)
+    expect(resultsLabel(true, false, at)).toMatch(/^Last results from /)
+    expect(resultsLabel(true, false, at)).not.toMatch(/offline/)
+    expect(resultsLabel(true, true, at)).toBeNull()
+  })
+})
+
 describe('saveNearbyShop', () => {
   let db: TalaDb
   let name = ''
@@ -131,6 +141,12 @@ describe('saveNearbyShop', () => {
     await db.table('shops').put({ id: 'mine', ownerId: 'u1', name: 'Mine', googlePlaceId: 'g1', deletedAt: null })
     expect(await saveNearbyShop(db, 'u1', cand)).toBe('mine')
     expect(await db.table('shops').count()).toBe(1)
+  })
+  it('revive keeps owner notes and messenger', async () => {
+    await db.table('shops').put({ id: await (await import('@/lib/local/ids')).stableId('u1', 'place:g1'), ownerId: 'u1', name: 'Old', notes: 'my mechanic', messengerUrl: 'https://m.me/x', googlePlaceId: 'g1', deletedAt: 'x', version: 1 })
+    const id = await saveNearbyShop(db, 'u1', cand)
+    const r: any = await db.table('shops').get(id)
+    expect(r).toMatchObject({ name: 'Shop', notes: 'my mechanic', messengerUrl: 'https://m.me/x', deletedAt: null })
   })
   it('re-saving after soft delete revives the same id', async () => {
     const a = await saveNearbyShop(db, 'u1', cand)

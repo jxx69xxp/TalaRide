@@ -39,9 +39,11 @@ export const saveNearbyShop = async (db: TalaDb, ownerId: string, c: ShopCandida
   const existing = ((await db.table('shops').toArray()) as Shop[]).find((s) => !s.deletedAt && s.googlePlaceId === c.placeId)
   if (existing) return existing.id
   const id = await stableId(ownerId, `place:${c.placeId}`)
+  // Existing row (e.g. soft-deleted, or synced from another device): keep the owner's notes and messenger.
+  const fresh = (await db.table('shops').get(id)) == null
   await saveRow<Shop>(db, 'shops', {
-    id, name: c.name, address: c.address, phone: c.phone ?? '', messengerUrl: '', notes: '',
-    lat: c.lat, lng: c.lng, googlePlaceId: c.placeId, deletedAt: null,
+    id, name: c.name, address: c.address, phone: c.phone ?? '', lat: c.lat, lng: c.lng, googlePlaceId: c.placeId, deletedAt: null,
+    ...(fresh && { messengerUrl: '', notes: '' }),
   }, ownerId)
   requestSync()
   return id
