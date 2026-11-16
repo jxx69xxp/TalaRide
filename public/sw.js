@@ -77,10 +77,18 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const url = safeUrl(e.notification.data && e.notification.data.url)
-  e.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      const win = list.find((c) => new URL(c.url).origin === self.location.origin)
-      return win ? win.focus().then((c) => (c || win).navigate(url)) : self.clients.openWindow(url)
-    }),
-  )
+  e.waitUntil((async () => {
+    try {
+      const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const target = new URL(url, self.location.origin).href
+      const same = list.filter((c) => new URL(c.url).origin === self.location.origin)
+      const exact = same.find((c) => c.url === target)
+      if (exact) return void (await exact.focus())
+      if (same[0]) {
+        const c = (await same[0].focus()) || same[0]
+        return void (await c.navigate(url)) // throws if unsupported (older iOS) or uncontrolled
+      }
+    } catch {}
+    await self.clients.openWindow(url)
+  })())
 })

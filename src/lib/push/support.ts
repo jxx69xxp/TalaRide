@@ -63,8 +63,10 @@ export const subscribePush = async (supabase: SupabaseClient, label: string): Pr
 export const unsubscribePush = async (supabase: SupabaseClient): Promise<void> => {
   const sub = await currentPushSubscription()
   if (!sub) return
-  const endpoint = sub.endpoint
-  await sub.unsubscribe()
-  const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not signed in.')
+  // Delete the server row first: if this fails the browser sub stays and the user can retry.
+  const { error } = await supabase.from('push_subscriptions').delete().eq('owner_id', user.id).eq('endpoint', sub.endpoint)
   if (error) throw new Error(error.message)
+  await sub.unsubscribe()
 }

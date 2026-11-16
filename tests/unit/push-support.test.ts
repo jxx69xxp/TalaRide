@@ -55,4 +55,9 @@ describe('profilePatch', () => {
     expect(() => profilePatch({ notifyEmail: true, leadDays: 1.5, leadDistance: 1, defaultUnit: 'km' })).toThrow()
     expect(() => profilePatch({ notifyEmail: true, leadDays: 1, leadDistance: -1, defaultUnit: 'km' })).toThrow()
   })
+  it('treats empty fields as errors, not 0', () => {
+    expect(() => profilePatch({ notifyEmail: true, leadDays: '', leadDistance: '5', defaultUnit: 'km' })).toThrow()
+    expect(() => profilePatch({ notifyEmail: true, leadDays: '5', leadDistance: ' ', defaultUnit: 'km' })).toThrow()
+    expect(profilePatch({ notifyEmail: true, leadDays: '5', leadDistance: '10', defaultUnit: 'km' }).leadDays).toBe(5)
+  })
 })

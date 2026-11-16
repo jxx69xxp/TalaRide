@@ -10,7 +10,7 @@ import { profilePatch } from '@/lib/push/prefs'
 import { requestSync } from '@/lib/sync/engine'
 import type { Profile } from '@/lib/domain/types'
 
-const DEFAULTS = { notifyEmail: true, leadDays: 7, leadDistanceKm: 500, defaultUnit: 'km' as Unit }
+const DEFAULTS = { notifyEmail: true, leadDays: 7, leadDistanceKm: 500, defaultUnit: 'km' as Unit } // fallback for missing fields on an existing row
 
 export function ReminderPrefs() {
   const db = useUserDb()
@@ -20,26 +20,29 @@ export function ReminderPrefs() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [dirty, setDirty] = useState(false)
 
-  // Seed the form once the profile query resolves (defaults if not pulled yet); don't clobber later edits.
+  // Seed from the local profile row (never from defaults); reseed on pulls until the user edits.
+  const row = profile?.row
   useEffect(() => {
-    if (!profile || form) return
-    const p = { ...DEFAULTS, ...profile.row }
+    if (!row || dirty) return
+    const p = { ...DEFAULTS, ...row }
     setForm({ notifyEmail: p.notifyEmail, leadDays: String(p.leadDays), leadDistance: String(fromKm(p.leadDistanceKm, p.defaultUnit)), defaultUnit: p.defaultUnit })
-  }, [profile, form])
+  }, [row, dirty])
 
-  if (!form) return <p className="text-muted">Loading…</p>
-  const set = (patch: Partial<typeof form>) => { setSaved(false); setForm({ ...form, ...patch }) }
+  if (!form || !row) return <p className="text-muted">{profile ? 'Loading your settings… connect to the internet once to sync them.' : 'Loading…'}</p>
+  const set = (patch: Partial<typeof form>) => { setSaved(false); setDirty(true); setForm({ ...form, ...patch }) }
 
   const save = async () => {
-    if (busy) return
+    if (busy || !row) return
     setBusy(true)
     setError(null)
     try {
-      const patch = profilePatch({ ...form, leadDays: Number(form.leadDays), leadDistance: Number(form.leadDistance) })
+      const patch = profilePatch(form)
       await saveRow<Profile>(db, 'profiles', { id, ...patch }, id)
       requestSync()
       setSaved(true)
+      setDirty(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
