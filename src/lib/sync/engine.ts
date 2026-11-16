@@ -6,6 +6,7 @@ import type { TalaDb } from '@/lib/local/db'
 import { toSnake } from './case'
 import { ChangeRejected, isRejection, pushOutbox, type ApplyFn } from './push'
 import { pullAll, type FetchSince } from './pull'
+import { uploadPendingBlobs } from './uploads'
 
 const PAGE = 1000
 
@@ -15,6 +16,11 @@ export const supabaseApply = (supabase: SupabaseClient): ApplyFn => async (table
   })
   if (error) throw isRejection(error.code) ? new ChangeRejected(error.message, error.code) : new Error(error.message)
   return data
+}
+
+export const supabaseUpload = (supabase: SupabaseClient) => async (path: string, blob: Blob): Promise<void> => {
+  const { error } = await supabase.storage.from('attachments').upload(path, blob, { upsert: true, contentType: blob.type || undefined })
+  if (error) throw new Error(error.message)
 }
 
 export const supabaseFetchSince = (supabase: SupabaseClient): FetchSince => async (table, cursor) => {
@@ -41,6 +47,7 @@ let debounce: ReturnType<typeof setTimeout> | undefined
 export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) => {
   const apply = supabaseApply(supabase)
   const fetchSince = supabaseFetchSince(supabase)
+  const upload = supabaseUpload(supabase)
   let running: Promise<void> | null = null
   let again = false
   let stopped = false
@@ -52,6 +59,8 @@ export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) =>
       const r = await pushOutbox(db, apply, isStopped)
       if (stopped) return
       if (r.failed) throw new Error((await db.outbox.orderBy('seq').first())?.lastError ?? 'push failed')
+      await uploadPendingBlobs(db, upload)
+      if (stopped) return
       await pullAll(db, fetchSince, isStopped)
       if (stopped) return
       await db.meta.bulkPut([{ k: 'lastSyncAt', v: new Date().toISOString() }, { k: 'lastError', v: null }])

@@ -1,0 +1,152 @@
+'use client'
+import { Suspense, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Button } from '@/components/ui/Button'
+import { Field } from '@/components/ui/Field'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { useUser, useUserDb } from '@/components/UserDbProvider'
+import { fromKm } from '@/lib/domain/units'
+import type { PartType, ServiceRule } from '@/lib/domain/types'
+import { readingsFor } from '@/lib/local/repo'
+import { Select, useToday, useVehicles } from '@/features/vehicles/shared'
+import { logService } from '@/features/service/actions'
+import { StorageBanner } from '@/features/service/StorageBanner'
+import { amount, blankItem, ItemFields, OTHER, validateItem, type ItemErrors, type ItemForm } from '@/features/service/ItemFields'
+
+const MONEY = /^\d+(\.\d{1,2})?$/
+const php = (n: number) => n.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })
+
+function NewService() {
+  const db = useUserDb()
+  const user = useUser()
+  const router = useRouter()
+  const ruleId = useSearchParams().get('rule')
+  const vehicles = useVehicles()
+  const today = useToday()
+  const [vid, setVid] = useState('')
+  const [date, setDate] = useState('')
+  const [odo, setOdo] = useState('')
+  const [odoTouched, setOdoTouched] = useState(false)
+  const [category, setCategory] = useState<'maintenance' | 'repair'>('maintenance')
+  const [shopId, setShopId] = useState('')
+  const [labor, setLabor] = useState('')
+  const [override, setOverride] = useState('')
+  const [notes, setNotes] = useState('')
+  const [photos, setPhotos] = useState<File[]>([])
+  const [items, setItems] = useState<ItemForm[]>([blankItem()])
+  const [errors, setErrors] = useState<{ odo?: string; labor?: string; override?: string; items: ItemErrors[] }>({ items: [] })
+  const [failure, setFailure] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const shops = useLiveQuery(async () => ((await db.table('shops').toArray()) as { id: string; name: string; deletedAt: string | null }[]).filter((s) => !s.deletedAt), [db]) ?? []
+  const partTypes = useLiveQuery(async () => ((await db.table('part_types').toArray()) as PartType[]).filter((p) => !p.deletedAt).sort((a, b) => a.name.localeCompare(b.name)), [db]) ?? []
+  const rules = useLiveQuery(async () => (vid ? ((await db.table('service_rules').where('vehicleId').equals(vid).toArray()) as ServiceRule[]).filter((r) => r.active && !r.deletedAt) : []), [db, vid]) ?? []
+  const prefill = useLiveQuery(async () => (ruleId ? ((await db.table('service_rules').get(ruleId)) as ServiceRule | undefined) : undefined), [db, ruleId])
+
+  useEffect(() => { if (!date) setDate(today) }, [today, date])
+  useEffect(() => { if (!vid && vehicles?.length) setVid(prefill?.vehicleId ?? vehicles[0].id) }, [vehicles, vid, prefill])
+  // Mark done: prefill the item once from the rule.
+  const [prefilled, setPrefilled] = useState(false)
+  useEffect(() => {
+    if (!prefill || prefilled) return
+    setPrefilled(true)
+    setVid(prefill.vehicleId)
+    setItems([blankItem({ partTypeId: prefill.partTypeId, description: prefill.name, replaced: prefill.kind === 'replace' })])
+  }, [prefill, prefilled])
+
+  const v = vehicles?.find((x) => x.id === vid)
+  useEffect(() => {
+    if (!v || odoTouched) return
+    void readingsFor(db, v.id).then((rs) => {
+      const high = Math.max(0, ...rs.filter((r) => !r.deleted && !r.flaggedLower).map((r) => r.valueKm))
+      setOdo(high ? String(fromKm(high, v.unit)) : '')
+    })
+  }, [db, v, odoTouched])
+
+  if (!vehicles) return <p className="text-muted">Loading…</p>
+  if (!v) return <EmptyState title="No vehicles yet">Add a vehicle first.</EmptyState>
+
+  const scheduleIds = new Set(rules.map((r) => r.partTypeId))
+  const scheduleTypes = partTypes.filter((p) => scheduleIds.has(p.id))
+  const otherTypes = partTypes.filter((p) => !scheduleIds.has(p.id))
+  const partsTotal = items.reduce((s, i) => s + (MONEY.test(i.cost.trim()) ? Number(i.cost) : 0), 0)
+  const laborNum = MONEY.test(labor.trim()) ? Number(labor) : 0
+  const total = override.trim() && MONEY.test(override.trim()) ? Number(override) : laborNum + partsTotal
+  const patch = (n: number, p: Partial<ItemForm>) => setItems((xs) => xs.map((x, i) => (i === n ? { ...x, ...p } : x)))
+
+  const submit = async () => {
+    if (busy) return
+    const e = {
+      odo: /^\d+$/.test(odo.trim()) ? undefined : 'Enter a whole number, 0 or more',
+      labor: !labor.trim() || MONEY.test(labor.trim()) ? undefined : 'Enter an amount of 0 or more, up to 2 decimals',
+      override: !override.trim() || MONEY.test(override.trim()) ? undefined : 'Enter an amount of 0 or more, up to 2 decimals',
+      items: items.map(validateItem),
+    }
+    setErrors(e)
+    if (e.odo || e.labor || e.override || e.items.some((x) => Object.keys(x).length)) return
+    setBusy(true)
+    setFailure(null)
+    try {
+      await logService(db, user.id, {
+        vehicleId: v.id, date: date || today, odometer: Number(odo), category, shopId: shopId || undefined,
+        laborCost: amount(labor), totalOverride: override.trim() ? Number(override) : undefined, notes, photos,
+        items: items.map((i) => ({
+          ...(i.partTypeId === OTHER ? { newPartTypeName: i.newName } : { partTypeId: i.partTypeId }),
+          description: i.description, partReplaced: i.replaced, partBrand: i.brand, partNumber: i.partNumber,
+          partCondition: i.condition as '', cost: amount(i.cost),
+          warrantyMonths: i.warrantyMonths.trim() ? Number(i.warrantyMonths) : undefined,
+          warrantyDistance: i.warrantyDistance.trim() ? Number(i.warrantyDistance) : undefined,
+        })),
+      })
+      router.replace('/history')
+    } catch (err) {
+      setFailure(`Could not save: ${(err as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit() }} noValidate>
+      <h1 className="text-xl font-semibold">Log service</h1>
+      <StorageBanner />
+      <Select label="Vehicle" value={vid} onChange={(e) => { setVid(e.target.value); setOdoTouched(false) }}>
+        {vehicles.map((x) => <option key={x.id} value={x.id}>{x.nickname}</option>)}
+      </Select>
+      <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      <Field label={`Odometer (${v.unit})`} inputMode="numeric" value={odo} error={errors.odo} onChange={(e) => { setOdo(e.target.value); setOdoTouched(true) }} />
+      <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+        <option value="maintenance">Maintenance</option><option value="repair">Repair</option>
+      </Select>
+      <Select label="Shop" value={shopId} onChange={(e) => setShopId(e.target.value)}>
+        <option value="">None</option>
+        {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </Select>
+      <Link href="/shops/new" className="flex min-h-tap items-center text-primary">+ New shop</Link>
+
+      {items.map((it, n) => (
+        <ItemFields key={n} item={it} index={n} errors={errors.items[n] ?? {}} unit={v.unit} scheduleTypes={scheduleTypes} otherTypes={otherTypes}
+          onChange={(p) => patch(n, p)} onRemove={items.length > 1 ? () => setItems((xs) => xs.filter((_, i) => i !== n)) : undefined} />
+      ))}
+      <Button variant="secondary" onClick={() => setItems((xs) => [...xs, blankItem()])}>Add item</Button>
+
+      <Field label="Labor cost (PHP)" inputMode="decimal" value={labor} error={errors.labor} onChange={(e) => setLabor(e.target.value)} />
+      <Field label="Total override (PHP, optional)" inputMode="decimal" value={override} error={errors.override} onChange={(e) => setOverride(e.target.value)} />
+      <p className="text-sm text-muted" aria-live="polite">Parts {php(partsTotal)} · Total {php(total)}</p>
+      <Field label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Receipt photos
+        <input type="file" accept="image/*" capture="environment" multiple onChange={(e) => setPhotos([...(e.target.files ?? [])])} />
+      </label>
+      {photos.length > 0 && <p className="text-sm text-muted">{photos.length} photo{photos.length > 1 ? 's' : ''} attached</p>}
+      {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
+      <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save service'}</Button>
+    </form>
+  )
+}
+
+export default function Page() {
+  return <Suspense fallback={<p className="text-muted">Loading…</p>}><NewService /></Suspense>
+}

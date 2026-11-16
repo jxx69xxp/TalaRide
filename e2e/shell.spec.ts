@@ -44,6 +44,6 @@ test('offline: precached /settings renders Settings (not Home); unvisited route 
   expect(await res!.text()).not.toContain("hasn't been saved yet")
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByText('owner@example.com')).toBeVisible()
-  await page.goto('/history')
+  await page.goto('/never-cached') // any path absent from ROUTES in sw.js
   await expect(page.getByText("hasn't been saved yet")).toBeVisible()
 })
