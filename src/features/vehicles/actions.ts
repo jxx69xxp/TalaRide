@@ -73,3 +73,14 @@ export const logMileage = async (
   requestSync()
   return { saved: true, needsConfirm: false }
 }
+
+export const deleteReading = async (db: TalaDb, ownerId: string, readingId: string): Promise<void> => {
+  await saveRow<OdometerReading>(db, 'odometer_readings', { id: readingId, deletedAt: new Date().toISOString() }, ownerId)
+  requestSync()
+}
+
+/** A reading flagged lower turned out right (e.g. the higher one was a typo): count it again. */
+export const markReadingCorrect = async (db: TalaDb, ownerId: string, readingId: string): Promise<void> => {
+  await saveRow<OdometerReading>(db, 'odometer_readings', { id: readingId, flaggedLower: false }, ownerId)
+  requestSync()
+}

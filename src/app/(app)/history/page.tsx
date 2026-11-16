@@ -26,8 +26,11 @@ export default function History() {
   const [more, setMore] = useState(false)
   const partTypes = useLiveQuery(async () => ((await db.table('part_types').toArray()) as PartType[]).filter((p) => !p.deletedAt).sort((a, b) => a.name.localeCompare(b.name)), [db]) ?? []
   const shops = useLiveQuery(async () => ((await db.table('shops').toArray()) as Shop[]).filter((s) => !s.deletedAt), [db]) ?? []
-  // Re-run when any event or item changes (e.g. a sync pulled new rows).
-  const stamp = useLiveQuery(async () => (await db.table('service_events').count()) + ':' + (await db.table('service_items').count()), [db])
+  // Re-run when any event or item changes (e.g. a sync pulled new rows or a delete).
+  const stamp = useLiveQuery(async () => {
+    const latest = async (t: string) => ((await db.table(t).toArray()) as { updatedAt: string }[]).reduce((m, r) => (r.updatedAt > m ? r.updatedAt : m), '')
+    return `${await latest('service_events')}|${await latest('service_items')}`
+  }, [db])
 
   const filter = useCallback((): Omit<HistoryFilter, 'limit'> => ({
     vehicleId: vehicleId || undefined, partTypeId: partTypeId || undefined, shopId: shopId || undefined,
@@ -78,7 +81,8 @@ export default function History() {
       {!rows && <p className="text-muted">Loading…</p>}
       {rows?.length === 0 && <EmptyState title="No service logged">Log your first visit to start the history.</EmptyState>}
       {rows?.map(({ event: e, items, shopName }) => (
-        <Card key={e.id} className="flex flex-col gap-1">
+        <Link key={e.id} href={`/service/detail?id=${e.id}`}>
+        <Card className="flex flex-col gap-1">
           <div className="flex justify-between gap-2">
             <p className="font-medium">{e.date} · <span className="capitalize">{e.category}</span></p>
             <p className="font-medium">{php(e.total)}</p>
@@ -86,6 +90,7 @@ export default function History() {
           <p className="text-sm text-muted">{formatDistance(e.odometerKm, unitOf(e.vehicleId))}{shopName ? ` · ${shopName}` : ''}</p>
           <p className="text-sm">{items.map((i) => names.get(i.partTypeId) ?? i.description).join(', ')}</p>
         </Card>
+        </Link>
       ))}
       {more && <Button variant="secondary" onClick={() => void loadMore()}>Load more</Button>}
     </div>

@@ -1,12 +1,15 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Card } from '@/components/ui/Card'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { readingsFor } from '@/lib/local/repo'
 import { formatDistance } from '@/lib/domain/units'
-import { logMileage } from '@/features/vehicles/actions'
+import { deleteReading, logMileage, markReadingCorrect } from '@/features/vehicles/actions'
+import type { OdometerReading } from '@/lib/domain/types'
 import { Select, useToday, useVehicles } from '@/features/vehicles/shared'
 
 export default function Mileage() {
@@ -25,6 +28,10 @@ export default function Mileage() {
   const id = vid || vehicles?.[0]?.id || ''
   const v = vehicles?.find((x) => x.id === id)
   useEffect(() => { if (!date) setDate(today) }, [today, date])
+  const recent = useLiveQuery(async () => (id
+    ? ((await db.table('odometer_readings').where('vehicleId').equals(id).toArray()) as OdometerReading[])
+      .filter((r) => !r.deletedAt).sort((a, b) => b.readOn.localeCompare(a.readOn) || b.valueKm - a.valueKm).slice(0, 20)
+    : []), [db, id]) ?? []
 
   if (!vehicles) return <p className="text-muted">Loading…</p>
   if (!v) return <EmptyState title="No vehicles yet">Add a vehicle first.</EmptyState>
@@ -67,6 +74,23 @@ export default function Mileage() {
       )}
       {done && <p role="status" className="text-sm text-muted">Saved.</p>}
       <Button type="submit" disabled={busy}>Save reading</Button>
+
+      <h2 className="mt-4 font-semibold">Recent readings</h2>
+      {recent.length === 0 && <p className="text-sm text-muted">No readings yet.</p>}
+      {recent.map((r) => (
+        <Card key={r.id} className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <p>{r.readOn} · <span className="font-medium">{formatDistance(r.valueKm, v.unit)}</span>{r.source === 'service' ? <span className="text-sm text-muted"> · service</span> : null}</p>
+            {r.flaggedLower && <span className="rounded-card border border-danger px-2 text-sm text-danger">Flagged lower</span>}
+          </div>
+          <div className="flex gap-2">
+            {r.flaggedLower && <Button variant="secondary" onClick={() => void markReadingCorrect(db, user.id, r.id)}>Mark as correct</Button>}
+            <Button variant="danger" onClick={() => {
+              if (window.confirm(`Delete the ${formatDistance(r.valueKm, v.unit)} reading from ${r.readOn}?`)) void deleteReading(db, user.id, r.id)
+            }}>Delete</Button>
+          </div>
+        </Card>
+      ))}
     </form>
   )
 }

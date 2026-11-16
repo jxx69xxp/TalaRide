@@ -5,6 +5,7 @@ import { Select } from '@/features/vehicles/shared'
 
 export const OTHER = '__other'
 export type ItemForm = {
+  id?: string // set when editing an existing item
   partTypeId: string; newName: string; description: string; replaced: boolean; brand: string; partNumber: string
   condition: string; cost: string; warrantyMonths: string; warrantyDistance: string
 }
