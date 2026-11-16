@@ -1,7 +1,12 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
 const VERSION = 'v1'
 const CACHE = `talaride-${VERSION}`
-const SHELL = ['/', '/sign-in', '/manifest.webmanifest']
+// Every static app route. Pages use no dynamic segments (search params instead), so each later task
+// that adds a page MUST append its route here, or it won't be available offline.
+const ROUTES = ['/', '/sign-in', '/settings', '/conflicts']
+const SHELL = [...ROUTES, '/manifest.webmanifest']
+
+const OFFLINE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="font-family:system-ui;padding:2rem"><h1>You're offline</h1><p>You're offline and this page hasn't been saved yet.</p></body>`
 
 // Cache a page and the /_next/static assets it references, so the shell boots offline.
 const cachePage = async (cache, req) => {
@@ -21,7 +26,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('talaride-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
@@ -38,7 +43,8 @@ self.addEventListener('fetch', (e) => {
         try {
           return await cachePage(c, req)
         } catch {
-          return (await c.match(req)) || (await c.match('/')) || Response.error()
+          return (await c.match(req, { ignoreSearch: true })) ||
+            new Response(OFFLINE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } })
         }
       }),
     )

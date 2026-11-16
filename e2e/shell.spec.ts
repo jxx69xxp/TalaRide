@@ -30,3 +30,20 @@ test('manifest is standalone TalaRide', async ({ request }) => {
   expect(m.display).toBe('standalone')
   expect(m.name).toBe('TalaRide')
 })
+
+test('offline: precached /settings renders Settings (not Home); unvisited route gets offline page', async ({ page, context }) => {
+  await page.goto('/sign-in')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await context.setOffline(true)
+  // Expired stored session: getSession can't refresh offline, so the guard falls back to the stored user.
+  await page.evaluate(() => localStorage.setItem('sb-127-auth-token', JSON.stringify({
+    access_token: 'x', refresh_token: 'y', token_type: 'bearer', expires_in: 3600, expires_at: 1,
+    user: { id: '00000000-0000-4000-8000-000000000001', email: 'owner@example.com' },
+  })))
+  const res = await page.goto('/settings')
+  expect(await res!.text()).not.toContain("hasn't been saved yet")
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByText('owner@example.com')).toBeVisible()
+  await page.goto('/history')
+  await expect(page.getByText("hasn't been saved yet")).toBeVisible()
+})

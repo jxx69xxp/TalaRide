@@ -10,7 +10,7 @@ import { SyncPill } from '@/components/SyncPill'
 
 const NAV = [['/', 'Home'], ['/history', 'History'], ['/parts', 'Parts'], ['/shops', 'Shops'], ['/settings', 'Settings']] as const
 
-/** getSession() reads localStorage; an expired token can't refresh offline, so fall back to the stored user. */
+/** getSession() reads localStorage; an expired token can't refresh offline (getSession then returns no session), so fall back to the stored user. */
 const storedUser = (): AppUser | null => {
   try {
     for (const k of Object.keys(localStorage)) {
@@ -25,20 +25,22 @@ const storedUser = (): AppUser | null => {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const path = usePathname()
-  const [ready, setReady] = useState<{ db: TalaDb; user: AppUser } | null>(null)
+  const [ready, setReady] = useState<{ db: TalaDb; user: AppUser; stop: () => void } | null>(null)
 
   useEffect(() => {
     const supabase = getSupabase()
     let stop = () => {}
     let cancelled = false
-    void supabase.auth.getSession().then(({ data }) => {
+    // Offline, an expired token makes getSession retry its refresh for a long time; don't block the shell on it.
+    const noSession = new Promise<{ data: { session: null } }>((r) => setTimeout(() => r({ data: { session: null } }), 2000))
+    void Promise.race([supabase.auth.getSession(), noSession]).then(({ data }) => {
       if (cancelled) return
       const u = data.session?.user
-      const user = u ? { id: u.id, email: u.email ?? '' } : navigator.onLine ? null : storedUser()
+      const user = u ? { id: u.id, email: u.email ?? '' } : storedUser()
       if (!user) return router.replace('/sign-in')
       const db = openUserDb(user.id)
       stop = startSync(db, supabase)
-      setReady({ db, user })
+      setReady({ db, user, stop })
     })
     const { data: sub } = supabase.auth.onAuthStateChange((ev) => ev === 'SIGNED_OUT' && router.replace('/sign-in'))
     return () => {
@@ -50,7 +52,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!ready) return <p className="p-6 text-muted">Loading…</p>
   return (
-    <UserDbProvider db={ready.db} user={ready.user}>
+    <UserDbProvider db={ready.db} user={ready.user} stop={ready.stop}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-bg px-4 py-2">
         <span className="font-semibold text-primary">TalaRide</span>
         <SyncPill />

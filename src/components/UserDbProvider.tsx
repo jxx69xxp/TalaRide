@@ -5,10 +5,10 @@ import type { TalaDb } from '@/lib/local/repo'
 import { getSupabase } from '@/lib/supabase/browser'
 
 export type AppUser = { id: string; email: string }
-const Ctx = createContext<{ db: TalaDb; user: AppUser } | null>(null)
+const Ctx = createContext<{ db: TalaDb; user: AppUser; stop: () => void } | null>(null)
 
-export const UserDbProvider = ({ db, user, children }: { db: TalaDb; user: AppUser; children: React.ReactNode }) => (
-  <Ctx.Provider value={{ db, user }}>{children}</Ctx.Provider>
+export const UserDbProvider = ({ db, user, stop, children }: { db: TalaDb; user: AppUser; stop: () => void; children: React.ReactNode }) => (
+  <Ctx.Provider value={{ db, user, stop }}>{children}</Ctx.Provider>
 )
 
 const useCtx = () => {
@@ -26,19 +26,24 @@ const confirmLoss = async (db: TalaDb, what: string) => {
 
 /** Sign out / clear local data. Both ask first when unsynced changes exist; the local DB is deleted only after confirming. */
 export const useAccount = () => {
-  const db = useUserDb()
+  const { db, stop } = useCtx()
+  // Stop sync before closing the DB so a running push/pull never hits a closed database.
+  const dropDb = async () => {
+    stop()
+    db.close()
+    await Dexie.delete(db.name)
+  }
   return {
     signOut: async () => {
       if (!(await confirmLoss(db, 'Sign out'))) return
-      await getSupabase().auth.signOut({ scope: 'local' })
-      db.close()
-      await Dexie.delete(db.name)
+      const { error } = await getSupabase().auth.signOut({ scope: 'local' })
+      if (error) return window.alert(`Could not sign out: ${error.message}`)
+      await dropDb()
       window.location.replace('/sign-in')
     },
     clearLocalData: async () => {
       if (!(await confirmLoss(db, 'Clear local data'))) return
-      db.close()
-      await Dexie.delete(db.name)
+      await dropDb()
       window.location.reload() // session kept; the app reopens an empty DB and re-syncs
     },
   }
