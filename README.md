@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TalaRide
 
-## Getting Started
+Offline-first car-care PWA for a single owner in the Philippines. Log services, odometer readings, parts and shops on your phone with no signal; everything is stored on the device first, syncs to Supabase when you are back online, and drives a maintenance schedule with daily push/email reminders.
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Next.js 16 (App Router, static client pages) · React 19 · Tailwind 4 · Dexie (IndexedDB) · Supabase (Postgres, Auth email OTP, Storage) · hand-written service worker (`public/sw.js`) · Web Push + Resend · Vercel (hosting + cron) · Vitest · Playwright.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. `source ~/.nvm/nvm.sh && nvm use` (Node 24, from `.nvmrc`), then `npm install`.
+2. `npx supabase start`. Ports in `supabase/config.toml` are moved to `553xx` (API `55321`, DB `55322`) because another project on this machine uses the default `543xx`. Revert them if you do not have that clash.
+3. `cp .env.example .env.local` and fill it. `npx supabase status -o env` gives `API_URL` (`NEXT_PUBLIC_SUPABASE_URL`), `ANON_KEY` and `SERVICE_ROLE_KEY`. Local mail (Mailpit) is at `MAILPIT_URL` in the same output.
+4. `npm run dev`, then open http://localhost:3000. Local sign-in emails land in Mailpit.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Tests
 
-## Learn More
+- `npm test`: unit tests (Vitest).
+- `npm run test:int`: integration tests against local Supabase (must be running).
+- `npx playwright test`: browser e2e. It builds and serves the app on port 3100 and needs local Supabase. `e2e/offline-sync.spec.ts` logs a service offline, reloads, syncs, and checks the schedule. It creates and deletes a throwaway user per run.
 
-To learn more about Next.js, take a look at the following resources:
+## VAPID keys (push)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`npx web-push generate-vapid-keys`. Public key goes in `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, private in `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT` is `mailto:you@yourdomain`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Google Cloud (nearby shops)
 
-## Deploy on Vercel
+Create a project, enable **Places API (New)** and **Maps Embed API**, then make two keys:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Server key (`GOOGLE_PLACES_API_KEY`): restrict to Places API (New) only, and set a daily quota cap on that API.
+- Embed key (`NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY`): restrict to Maps Embed API and to your app's HTTP referrer (`https://your-app.vercel.app/*`). It is public by design, so the referrer restriction is what protects it.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Resend (email fallback)
+
+Add and verify a sender domain in Resend (DNS records), create an API key (`RESEND_API_KEY`), and set `REMINDER_FROM_EMAIL` to an address on that domain, e.g. `TalaRide <reminders@yourdomain>`.
+
+## Supabase production
+
+1. Create a project at supabase.com.
+2. `npx supabase link --project-ref <ref>`, then `npx supabase db push` to apply `supabase/migrations`.
+3. Auth > Email Templates: the app asks for a 6-digit code, so put `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates (for example "Your TalaRide code: {{ .Token }}"). The default templates only send a link.
+4. Auth > URL Configuration: set the Site URL to your Vercel URL.
+
+## Vercel deploy
+
+Import the repo, then set these environment variables (Production). Server-only ones must never use the `NEXT_PUBLIC_` prefix:
+
+| Variable | Scope |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | public |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | public |
+| `NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY` | public (referrer-restricted) |
+| `NEXT_PUBLIC_APP_URL` | public |
+| `SUPABASE_SERVICE_ROLE_KEY` | server-only |
+| `VAPID_PRIVATE_KEY` | server-only |
+| `VAPID_SUBJECT` | server-only |
+| `RESEND_API_KEY` | server-only |
+| `REMINDER_FROM_EMAIL` | server-only |
+| `GOOGLE_PLACES_API_KEY` | server-only |
+| `CRON_SECRET` | server-only |
+
+`CRON_SECRET` is any long random string (`openssl rand -hex 32`). Vercel sends it as `Authorization: Bearer` to the cron route, which rejects anything else.
+
+`vercel.json` schedules `/api/cron/send-reminders` at `0 0 * * *`: 00:00 UTC, which is 08:00 in Manila. The Hobby plan allows one cron run per day, which is all this needs. After deploying, confirm it under Project > Settings > Cron Jobs and use "Run" once to check delivery.
+
+## iPhone notifications
+
+Needs iOS 16.4 or later. Open the site in Safari, Share > **Add to Home Screen**, open it from the home screen icon, then allow notifications from Settings in the app. Push does not work from a normal Safari tab.
+
+## Known limitations
+
+- Most pages have no browser e2e yet; only sign-in/shell and the offline log-and-sync path are covered end to end.
+- The Nearby map embeds a generic Google Maps search, not pins for the exact results listed.
+- Reminders are batched once a day (08:00 Manila), not real time.
+- Local Supabase mail uses the magic-link template, so the e2e reads the sign-in code through the admin API instead of from Mailpit.
