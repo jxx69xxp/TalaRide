@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, saveRow, type TalaDb } from '@/lib/local/repo'
-import { pushOutbox, ChangeRejected, type ApplyFn } from '@/lib/sync/push'
+import { pushOutbox, ChangeRejected, isRejection, type ApplyFn } from '@/lib/sync/push'
 import { pullAll, type FetchSince } from '@/lib/sync/pull'
 import { resolveConflict } from '@/lib/sync/conflicts'
 import { toCamel, toSnake } from '@/lib/sync/case'
@@ -32,7 +32,40 @@ describe('case', () => {
   })
 })
 
+describe('isRejection', () => {
+  it.each([
+    ['23505', true], ['P0001', true],
+    ['40001', false], ['57014', false], ['08006', false], ['53300', false], ['42501', false],
+    ['PGRST202', false], ['', false], [undefined, false],
+  ])('%s -> %s', (code, want) => {
+    expect(isRejection(code)).toBe(want)
+  })
+})
+
 describe('pushOutbox', () => {
+  it('entry already handled by another run between apply and write: local row not overwritten', async () => {
+    const v = await saveRow<any>(db, 'vehicles', { nickname: 'A' }, 'u1')
+    const r = await pushOutbox(db, async () => {
+      // the other run applied this entry, stored v1, then a newer local edit landed as v2
+      await db.outbox.clear()
+      await db.table('vehicles').put({ ...v, version: 2, nickname: 'B' })
+      return { status: 'applied', row: serverRow(v.id, 1, { nickname: 'A' }) }
+    })
+    expect(r.pushed).toBe(0)
+    expect(await db.table('vehicles').get(v.id)).toMatchObject({ version: 2, nickname: 'B' })
+  })
+
+  it('entry gone before a conflict is parked: no conflict written', async () => {
+    const v = await saveRow<any>(db, 'vehicles', { nickname: 'A' }, 'u1')
+    const r = await pushOutbox(db, async () => {
+      await db.outbox.clear()
+      return { status: 'conflict', server_row: serverRow(v.id, 3) }
+    })
+    expect(r.conflicts).toBe(0)
+    expect(await db.conflicts.count()).toBe(0)
+    expect((await db.table('vehicles').get(v.id))._needsAttention).toBeUndefined()
+  })
+
   it('two entries for same id: second sent with baseVersion 1; outbox empty; local version 2', async () => {
     const v = await saveRow<any>(db, 'vehicles', { nickname: 'A' }, 'u1')
     await saveRow<any>(db, 'vehicles', { id: v.id, nickname: 'B' }, 'u1')
@@ -204,8 +237,20 @@ describe('resolveConflict', () => {
 
   it("'theirs' when theirs is null (rejected change): local row removed", async () => {
     await seedConflict(null)
+    await db.meta.put({ k: 'cursor:vehicles', v: '2026-11-15T10:00:09Z' })
+    await db.meta.put({ k: 'cursor:shops', v: '2026-11-15T10:00:09Z' })
     await resolveConflict(db, 'vehicles', 'a', 'theirs', 'u1')
     expect(await db.table('vehicles').get('a')).toBeUndefined()
     expect(await db.conflicts.count()).toBe(0)
+    expect(await db.meta.get('cursor:vehicles')).toBeUndefined()
+    expect(await db.meta.get('cursor:shops')).toBeDefined()
+    const seen: (string | null)[] = []
+    await pullAll(db, async (t, cursor) => {
+      if (t !== 'vehicles') return []
+      seen.push(cursor)
+      return [serverRow('a', 5, { nickname: 'Server' })]
+    })
+    expect(seen).toEqual([null])
+    expect(await db.table('vehicles').get('a')).toMatchObject({ version: 5, nickname: 'Server' })
   })
 })

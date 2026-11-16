@@ -4,14 +4,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { TalaDb } from '@/lib/local/db'
 import { toSnake } from './case'
-import { ChangeRejected, pushOutbox, type ApplyFn } from './push'
+import { ChangeRejected, isRejection, pushOutbox, type ApplyFn } from './push'
 import { pullAll, type FetchSince } from './pull'
 
 const PAGE = 1000
-
-// Postgres SQLSTATEs (P0001 raise, 23505 unique, 42501 privilege...) mean the server refused this change.
-// Fetch failures come back with code '' and PostgREST/auth problems with PGRSTxxx: those are retryable.
-const isRejection = (code: string | undefined) => !!code && /^[0-9A-Z]{5}$/.test(code) && !code.startsWith('PGRST')
 
 export const supabaseApply = (supabase: SupabaseClient): ApplyFn => async (table, row, baseVersion, opId) => {
   const { data, error } = await supabase.rpc('apply_change', {
@@ -47,28 +43,40 @@ export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) =>
   const fetchSince = supabaseFetchSince(supabase)
   let running: Promise<void> | null = null
   let again = false
+  let stopped = false
+  const isStopped = () => stopped
 
   const once = async () => {
+    if (stopped) return
     try {
-      const r = await pushOutbox(db, apply)
+      const r = await pushOutbox(db, apply, isStopped)
+      if (stopped) return
       if (r.failed) throw new Error((await db.outbox.orderBy('seq').first())?.lastError ?? 'push failed')
-      await pullAll(db, fetchSince)
+      await pullAll(db, fetchSince, isStopped)
+      if (stopped) return
       await db.meta.bulkPut([{ k: 'lastSyncAt', v: new Date().toISOString() }, { k: 'lastError', v: null }])
     } catch (err) {
-      await db.meta.put({ k: 'lastError', v: (err as Error)?.message ?? String(err) })
+      if (!stopped) await db.meta.put({ k: 'lastError', v: (err as Error)?.message ?? String(err) })
     }
+  }
+
+  // Engines in other tabs (or a StrictMode double start) share this IndexedDB: serialize runs across them.
+  const locked = async (): Promise<void> => {
+    if (typeof navigator !== 'undefined' && navigator.locks) await navigator.locks.request(`talaride-sync:${db.name}`, once)
+    else await once()
   }
 
   // One run at a time; triggers during a run collapse into exactly one follow-up run.
   const run = (): Promise<void> => {
+    if (stopped) return Promise.resolve()
     if (running) {
       again = true
       return running
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) return Promise.resolve()
-    running = once().finally(() => {
+    running = locked().finally(() => {
       running = null
-      if (again) {
+      if (again && !stopped) {
         again = false
         void run()
       }
@@ -83,6 +91,7 @@ export const startSync = (db: TalaDb, supabase: SupabaseClient): (() => void) =>
   void run()
 
   return () => {
+    stopped = true
     window.removeEventListener('online', run)
     document.removeEventListener('visibilitychange', onVisible)
     clearTimeout(debounce)

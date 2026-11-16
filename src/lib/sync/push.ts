@@ -16,9 +16,22 @@ export class ChangeRejected extends Error {
   }
 }
 
+// Retryable SQLSTATE classes: connection (08), rollback/serialization (40), resources (53, 54),
+// object state / lock (55), operator intervention / statement timeout (57), system (58).
+const TRANSIENT = /^(08|40|53|54|55|57|58)/
+
+/**
+ * True when a Postgres error code means the server refused this change for good.
+ * Fetch failures come back with code '' and PostgREST/auth problems with PGRSTxxx: retryable.
+ * 42501 (not authorized) usually means a dead session, so it must not park the queue either.
+ */
+export const isRejection = (code: string | undefined): code is string =>
+  !!code && /^[0-9A-Z]{5}$/.test(code) && !TRANSIENT.test(code) && code !== '42501'
+
 /** Park every queued change for this id in `conflicts`, flag the local row, and drop its outbox entries. */
 const park = (db: TalaDb, e: OutboxEntry, theirs: object | null, error?: string) =>
   db.transaction('rw', [db.table(e.table), db.outbox, db.conflicts], async () => {
+    if (!(await db.outbox.get(e.seq!))) return false // another run already handled it
     const q = db.outbox.where('[table+id]').equals([e.table, e.id])
     const entries = await q.sortBy('seq')
     // saveRow payloads are full merged rows, so the newest one carries every local edit.
@@ -26,11 +39,13 @@ const park = (db: TalaDb, e: OutboxEntry, theirs: object | null, error?: string)
     await db.conflicts.put({ table: e.table, id: e.id, mine, theirs, ...(error ? { error } : {}) })
     await db.table(e.table).update(e.id, { _needsAttention: true })
     await q.delete()
+    return true
   })
 
-export const pushOutbox = async (db: TalaDb, apply: ApplyFn) => {
+/** `stopped` is checked before each entry so a torn-down engine stops touching the db. */
+export const pushOutbox = async (db: TalaDb, apply: ApplyFn, stopped: () => boolean = () => false) => {
   let pushed = 0, conflicts = 0, failed = 0
-  for (;;) {
+  while (!stopped()) {
     const e = await db.outbox.orderBy('seq').first()
     if (!e) break
     const { _needsAttention, ...row } = e.payload as Record<string, unknown>
@@ -39,8 +54,7 @@ export const pushOutbox = async (db: TalaDb, apply: ApplyFn) => {
       res = await apply(e.table, row, e.baseVersion, e.opId)
     } catch (err) {
       if (err instanceof ChangeRejected) {
-        await park(db, e, null, err.message)
-        conflicts++
+        if (await park(db, e, null, err.message)) conflicts++
         continue
       }
       await db.outbox.update(e.seq!, { attempts: e.attempts + 1, lastError: (err as Error)?.message ?? String(err) })
@@ -48,12 +62,12 @@ export const pushOutbox = async (db: TalaDb, apply: ApplyFn) => {
       break
     }
     if (res.status === 'conflict') {
-      await park(db, e, toCamel(res.server_row))
-      conflicts++
+      if (await park(db, e, toCamel(res.server_row))) conflicts++
       continue
     }
     const server = toCamel(res.row)
-    await db.transaction('rw', [db.table(e.table), db.outbox], async () => {
+    const done = await db.transaction('rw', [db.table(e.table), db.outbox], async () => {
+      if (!(await db.outbox.get(e.seq!))) return false // another run already handled it
       await db.outbox.delete(e.seq!)
       const rest = db.outbox.where('[table+id]').equals([e.table, e.id])
       if (await rest.count()) {
@@ -62,8 +76,9 @@ export const pushOutbox = async (db: TalaDb, apply: ApplyFn) => {
       } else {
         await db.table(e.table).put(server)
       }
+      return true
     })
-    pushed++
+    if (done) pushed++
   }
   return { pushed, conflicts, failed }
 }
