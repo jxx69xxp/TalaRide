@@ -13,9 +13,9 @@ import { readingsFor } from '@/lib/local/repo'
 import { Select, useToday, useVehicles } from '@/features/vehicles/shared'
 import { logService, updateServiceEvent, type ServiceInput } from '@/features/service/actions'
 import { StorageBanner } from '@/features/service/StorageBanner'
-import { amount, blankItem, ItemFields, OTHER, validateItem, type ItemErrors, type ItemForm } from '@/features/service/ItemFields'
+import { amount, blankItem, ItemFields, MONEY_ERROR, OTHER, validateItem, type ItemErrors, type ItemForm } from '@/features/service/ItemFields'
+import { isIntIn, isMoney, MAX_MONEY, MAX_ODOMETER } from '@/lib/domain/limits'
 
-const MONEY = /^\d+(\.\d{1,2})?$/
 const php = (n: number) => n.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })
 
 function NewService() {
@@ -101,17 +101,19 @@ function NewService() {
   const scheduleIds = new Set(rules.map((r) => r.partTypeId))
   const scheduleTypes = partTypes.filter((p) => scheduleIds.has(p.id))
   const otherTypes = partTypes.filter((p) => !scheduleIds.has(p.id))
-  const partsTotal = items.reduce((s, i) => s + (MONEY.test(i.cost.trim()) ? Number(i.cost) : 0), 0)
-  const laborNum = MONEY.test(labor.trim()) ? Number(labor) : 0
-  const total = override.trim() && MONEY.test(override.trim()) ? Number(override) : laborNum + partsTotal
+  const partsTotal = items.reduce((s, i) => s + (isMoney(i.cost) ? Number(i.cost) : 0), 0)
+  const laborNum = isMoney(labor) ? Number(labor) : 0
+  const total = override.trim() && isMoney(override) ? Number(override) : laborNum + partsTotal
   const patch = (n: number, p: Partial<ItemForm>) => setItems((xs) => xs.map((x, i) => (i === n ? { ...x, ...p } : x)))
 
   const submit = async () => {
     if (busy) return
     const e = {
-      odo: /^\d+$/.test(odo.trim()) ? undefined : 'Enter a whole number, 0 or more',
-      labor: !labor.trim() || MONEY.test(labor.trim()) ? undefined : 'Enter an amount of 0 or more, up to 2 decimals',
-      override: !override.trim() || MONEY.test(override.trim()) ? undefined : 'Enter an amount of 0 or more, up to 2 decimals',
+      odo: isIntIn(odo, 0, MAX_ODOMETER) ? undefined : 'Enter a whole number from 0 to 2,000,000',
+      labor: !labor.trim() || isMoney(labor) ? undefined : MONEY_ERROR,
+      // Each amount can be in range while the sums are not.
+      override: override.trim() && !isMoney(override) ? MONEY_ERROR
+        : partsTotal > MAX_MONEY || total > MAX_MONEY ? 'The total is too large (max 9,999,999,999.99)' : undefined,
       items: items.map(validateItem),
     }
     setErrors(e)

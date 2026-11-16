@@ -7,12 +7,12 @@ import { Card } from '@/components/ui/Card'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { templateFor, type Powertrain } from '@/lib/domain/templates'
 import { fromKm, toKm, type Unit } from '@/lib/domain/units'
+import { isIntIn, MAX_INTERVAL_DISTANCE, MAX_MONTHS, MAX_ODOMETER } from '@/lib/domain/limits'
 import { createVehicleWithSchedule, type RuleInput } from '@/features/vehicles/actions'
 import { Select, useToday, validateIdentity } from '@/features/vehicles/shared'
 
 type Row = RuleInput & { last: boolean; date: string; odo: string; months: string; dist: string }
 type RowErr = { months?: string; dist?: string; rule?: string; odo?: string }
-const posInt = (v: string) => /^\d+$/.test(v) && Number(v) > 0
 
 export default function NewVehicle() {
   const db = useUserDb()
@@ -30,7 +30,7 @@ export default function NewVehicle() {
 
   const next = () => {
     const e: Record<string, string> = validateIdentity(f, new Date().getFullYear() + 1)
-    if (!/^\d+$/.test(f.odo)) e.odo = 'Enter a whole number, 0 or more'
+    if (!isIntIn(f.odo, 0, MAX_ODOMETER)) e.odo = 'Enter a whole number from 0 to 2,000,000'
     setErrors(e)
     if (Object.keys(e).length) return
     setRows(templateFor(f.powertrain).map((r) => ({
@@ -44,10 +44,10 @@ export default function NewVehicle() {
   const validateRows = (): RowErr[] => rows.map((r) => {
     const e: RowErr = {}
     if (!r.include) return e
-    if (r.months && !posInt(r.months)) e.months = 'Whole number above 0, or leave empty'
-    if (r.dist && !posInt(r.dist)) e.dist = 'Whole number above 0, or leave empty'
+    if (r.months && !isIntIn(r.months, 1, MAX_MONTHS)) e.months = 'Whole number from 1 to 600, or leave empty'
+    if (r.dist && !isIntIn(r.dist, 1, MAX_INTERVAL_DISTANCE)) e.dist = 'Whole number from 1 to 1,000,000, or leave empty'
     if (!r.months && !r.dist) e.rule = 'Set a months or distance interval'
-    if (r.last && r.odo !== '' && !/^\d+$/.test(r.odo)) e.odo = 'Whole number, 0 or more'
+    if (r.last && r.odo !== '' && !isIntIn(r.odo, 0, MAX_ODOMETER)) e.odo = 'Whole number from 0 to 2,000,000'
     return e
   })
 

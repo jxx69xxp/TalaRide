@@ -13,6 +13,7 @@ import { formatDistance, fromKm, type Unit } from '@/lib/domain/units'
 import type { Powertrain } from '@/lib/domain/templates'
 import type { PartType } from '@/lib/domain/types'
 import { ruleDues, snoozeRule, type RuleDue } from '@/features/service/queries'
+import { isIntIn, MAX_ODOMETER } from '@/lib/domain/limits'
 import { addRule, clearSnooze, partTypesForRules, parseInterval, ruleLabel, saveBaseline, saveInterval, setRuleActive, type IntervalErrors } from '@/features/service/schedule'
 import { Select, useProfilePrefs, useVehicles } from '@/features/vehicles/shared'
 
@@ -101,7 +102,7 @@ function RuleCard({ item, unit, today }: { item: RuleDue; unit: Unit; today: str
         <form noValidate className="flex flex-col gap-2" onSubmit={(e) => {
           e.preventDefault()
           if (!on) return setOdoErr('Pick the date it was last done')
-          if (!/^\d+$/.test(odo)) return setOdoErr('Enter a whole number, 0 or more')
+          if (!isIntIn(odo, 0, MAX_ODOMETER)) return setOdoErr('Enter a whole number from 0 to 2,000,000')
           setOdoErr(null)
           void run(() => saveBaseline(db, owner, rule, unit, on, Number(odo)), close)
         }}>

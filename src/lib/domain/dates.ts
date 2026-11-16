@@ -7,8 +7,13 @@ const parse = (iso: string): Date => {
 const fmt = (d: Date): string => d.toISOString().slice(0, 10)
 
 /** Local calendar date (YYYY-MM-DD) in the given IANA timezone. */
-export const todayIn = (tz: string, now: Date = new Date()): string =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now)
+export const todayIn = (tz: string, now: Date = new Date()): string => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Asia/Manila' }).format(now)
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(now) // invalid tz in the profile
+  }
+}
 
 /** Add months, clamping to the end of the target month. */
 export const addMonths = (dateISO: string, months: number): string => {

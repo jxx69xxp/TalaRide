@@ -10,6 +10,7 @@ import { readingsFor } from '@/lib/local/repo'
 import { formatDistance } from '@/lib/domain/units'
 import { deleteReading, logMileage, markReadingCorrect } from '@/features/vehicles/actions'
 import type { OdometerReading } from '@/lib/domain/types'
+import { isIntIn, MAX_ODOMETER } from '@/lib/domain/limits'
 import { Select, useToday, useVehicles } from '@/features/vehicles/shared'
 
 export default function Mileage() {
@@ -37,7 +38,7 @@ export default function Mileage() {
   if (!v) return <EmptyState title="No vehicles yet">Add a vehicle first.</EmptyState>
 
   const submit = async (confirmLower: boolean) => {
-    if (!/^\d+$/.test(value)) return setError('Enter a whole number, 0 or more')
+    if (!isIntIn(value, 0, MAX_ODOMETER)) return setError('Enter a whole number from 0 to 2,000,000')
     if (busy) return
     setError(null)
     setBusy(true)

@@ -1,24 +1,25 @@
 import { ICE_ONLY_PART_TYPES, type Powertrain } from '@/lib/domain/templates'
 import { resolveOdometer, toKm, type Unit } from '@/lib/domain/units'
 import type { PartType, ServiceRule } from '@/lib/domain/types'
+import { isIntIn, MAX_INTERVAL_DISTANCE, MAX_MONTHS } from '@/lib/domain/limits'
 import { saveRow, type TalaDb } from '@/lib/local/repo'
 import { requestSync } from '@/lib/sync/engine'
 
 export { ruleLabel } from '@/lib/domain/due'
 
 export type IntervalErrors = { months?: string; distance?: string }
-/** Each is a positive integer or empty; at least one is required. */
+/** Each is a positive integer (months ≤ 600, distance ≤ 1,000,000) or empty; at least one is required. */
 export const parseInterval = (months: string, distance: string):
   { ok: true; months: number | null; distance: number | null } | { ok: false; errors: IntervalErrors } => {
   const errors: IntervalErrors = {}
-  const one = (s: string, k: keyof IntervalErrors) => {
+  const one = (s: string, k: keyof IntervalErrors, max: number) => {
     s = s.trim()
     if (!s) return null
-    if (!/^\d+$/.test(s) || Number(s) < 1) { errors[k] = 'Enter a whole number above 0, or leave empty'; return null }
+    if (!isIntIn(s, 1, max)) { errors[k] = `Enter a whole number from 1 to ${max.toLocaleString('en-PH')}, or leave empty`; return null }
     return Number(s)
   }
-  const m = one(months, 'months')
-  const d = one(distance, 'distance')
+  const m = one(months, 'months', MAX_MONTHS)
+  const d = one(distance, 'distance', MAX_INTERVAL_DISTANCE)
   if (!errors.months && !errors.distance && m == null && d == null) errors.months = 'Set months, distance or both'
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, months: m, distance: d }
 }

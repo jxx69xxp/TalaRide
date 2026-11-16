@@ -2,6 +2,7 @@
 import { Field } from '@/components/ui/Field'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/features/vehicles/shared'
+import { isIntIn, isMoney, MAX_INTERVAL_DISTANCE, MAX_MONTHS } from '@/lib/domain/limits'
 
 export const OTHER = '__other'
 export type ItemForm = {
@@ -14,16 +15,15 @@ export const blankItem = (over: Partial<ItemForm> = {}): ItemForm => ({
 })
 export type ItemErrors = Partial<Record<'partType' | 'cost' | 'warrantyMonths' | 'warrantyDistance', string>>
 
-const MONEY = /^\d+(\.\d{1,2})?$/
-const INT = /^\d+$/
 export const validateItem = (i: ItemForm): ItemErrors => {
   const e: ItemErrors = {}
   if (!i.partTypeId || (i.partTypeId === OTHER && !i.newName.trim())) e.partType = 'Choose a part or service, or name it'
-  if (i.cost.trim() && !MONEY.test(i.cost.trim())) e.cost = 'Enter an amount of 0 or more, up to 2 decimals'
-  if (i.warrantyMonths.trim() && !INT.test(i.warrantyMonths.trim())) e.warrantyMonths = 'Whole months, 0 or more'
-  if (i.warrantyDistance.trim() && !INT.test(i.warrantyDistance.trim())) e.warrantyDistance = 'Whole number, 0 or more'
+  if (i.cost.trim() && !isMoney(i.cost)) e.cost = MONEY_ERROR
+  if (i.warrantyMonths.trim() && !isIntIn(i.warrantyMonths, 0, MAX_MONTHS)) e.warrantyMonths = `Whole months, 0 to ${MAX_MONTHS}`
+  if (i.warrantyDistance.trim() && !isIntIn(i.warrantyDistance, 0, MAX_INTERVAL_DISTANCE)) e.warrantyDistance = 'Whole number, 0 to 1,000,000'
   return e
 }
+export const MONEY_ERROR = 'Enter an amount from 0 to 9,999,999,999.99, up to 2 decimals'
 export const amount = (s: string): number => (s.trim() ? Number(s) : 0)
 
 export function ItemFields({ item, index, errors, scheduleTypes, otherTypes, unit, onChange, onRemove }: {
