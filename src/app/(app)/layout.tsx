@@ -8,7 +8,7 @@ import { startSync } from '@/lib/sync/engine'
 import { UserDbProvider, type AppUser } from '@/components/UserDbProvider'
 import { SyncPill } from '@/components/SyncPill'
 
-const NAV = [['/', 'Home'], ['/history', 'History'], ['/parts', 'Parts'], ['/shops', 'Shops'], ['/settings', 'Settings']] as const
+const NAV = [['/', 'Home'], ['/vehicles', 'Vehicles'], ['/history', 'History'], ['/parts', 'Parts'], ['/shops', 'Shops'], ['/settings', 'Settings']] as const
 
 /** getSession() reads localStorage; an expired token can't refresh offline (getSession then returns no session), so fall back to the stored user. */
 const storedUser = (): AppUser | null => {
