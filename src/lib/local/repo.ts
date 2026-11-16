@@ -61,3 +61,25 @@ export const readingsFor = async (db: TalaDb, vehicleId: string): Promise<Readin
   const rows: OdometerReading[] = await db.table('odometer_readings').where('vehicleId').equals(vehicleId).toArray()
   return rows.map((r) => ({ readOn: r.readOn, valueKm: r.valueKm, flaggedLower: r.flaggedLower, deleted: !!r.deletedAt }))
 }
+
+export type Unsynced = { changes: number; conflicts: number; photos: number }
+
+/** What only this device has: queued changes, unresolved conflicts and photos not yet uploaded. */
+export const unsyncedCounts = async (db: TalaDb): Promise<Unsynced> => ({
+  changes: await db.outbox.count(),
+  conflicts: await db.conflicts.count(),
+  photos: await db.blobs.filter((b) => !b.uploaded).count(),
+})
+
+/** Confirm text naming each nonzero count, or null when nothing would be lost. */
+export const lossMessage = (u: Unsynced, what: string): string | null => {
+  const n = (k: number, one: string, many: string) => (k ? [`${k} ${k === 1 ? one : many}`] : [])
+  const parts = [
+    ...n(u.changes, 'unsynced change', 'unsynced changes'),
+    ...n(u.conflicts, 'unresolved conflict', 'unresolved conflicts'),
+    ...n(u.photos, 'receipt photo not yet uploaded', 'receipt photos not yet uploaded'),
+  ]
+  if (!parts.length) return null
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]
+  return `You have ${list}. ${what} and lose them?`
+}

@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useContext } from 'react'
 import { Dexie } from 'dexie'
-import type { TalaDb } from '@/lib/local/repo'
+import { lossMessage, unsyncedCounts, type TalaDb } from '@/lib/local/repo'
 import { getSupabase } from '@/lib/supabase/browser'
 
 export type AppUser = { id: string; email: string }
@@ -20,11 +20,11 @@ export const useUserDb = (): TalaDb => useCtx().db
 export const useUser = (): AppUser => useCtx().user
 
 const confirmLoss = async (db: TalaDb, what: string) => {
-  const n = await db.outbox.count()
-  return n === 0 || window.confirm(`You have ${n} unsynced changes. ${what} and lose them?`)
+  const msg = lossMessage(await unsyncedCounts(db), what)
+  return msg === null || window.confirm(msg)
 }
 
-/** Sign out / clear local data. Both ask first when unsynced changes exist; the local DB is deleted only after confirming. */
+/** Sign out / clear local data. Both ask first when device-only data (changes, conflicts, photos) exists; the local DB is deleted only after confirming. */
 export const useAccount = () => {
   const { db, stop } = useCtx()
   // Stop sync before closing the DB so a running push/pull never hits a closed database.
