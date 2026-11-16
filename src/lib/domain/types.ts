@@ -73,6 +73,8 @@ export interface ServiceEvent extends SyncedRow {
   notes: string
 }
 
+export type PartCondition = 'oem' | 'aftermarket' | 'used' | 'refurbished'
+
 export interface ServiceItem extends SyncedRow {
   eventId: string
   partTypeId: string
@@ -81,7 +83,7 @@ export interface ServiceItem extends SyncedRow {
   partReplaced: boolean
   partBrand: string
   partNumber: string
-  partCondition: string
+  partCondition: PartCondition | null
   cost: number
   warrantyMonths?: number | null
   warrantyDistanceKm?: number | null

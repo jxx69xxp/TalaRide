@@ -86,21 +86,36 @@ test('offline service log survives reload, syncs online, and updates the schedul
   await page.reload()
   await expect(page.getByText('2026-11-15')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Offline$/ })).toBeVisible()
+  // The pill reads "Offline" while offline, so check the pending count in the Dexie outbox (brief: pending >= 1).
+  const pending = () => page.evaluate((name) => new Promise<number>((res, rej) => {
+    const open = indexedDB.open(name)
+    open.onerror = () => rej(open.error)
+    open.onsuccess = () => {
+      const req = open.result.transaction('outbox').objectStore('outbox').count()
+      req.onsuccess = () => { open.result.close(); res(req.result) }
+      req.onerror = () => rej(req.error)
+    }
+  }), `talaride_${userId}`)
+  expect(await pending()).toBeGreaterThanOrEqual(1)
+
+  // Back online: wait for the automatic sync first, tap the pill only as a fallback.
   await context.setOffline(false)
-  await page.evaluate(() => window.dispatchEvent(new Event('online')))
-
-  // Back online: sync drains and the pill says Synced.
-  const pill = page.getByRole('button', { name: /^Synced \d|^\d+ pending|^Sync error|^Offline$|^Not synced$/ })
-  await expect.poll(async () => {
-    await pill.click({ timeout: 1000 }).catch(() => {}) // tap to sync if the online event did not trigger it
-    return (await pill.textContent())?.startsWith('Synced')
-  }, { timeout: 30_000 }).toBe(true)
-
-  // Server has the rows.
-  await expect.poll(async () => {
+  const serverEvents = async () => {
     const { data } = await admin.from('service_events').select('date').eq('owner_id', userId).eq('date', '2026-11-15')
     return data?.length ?? 0
-  }, { timeout: 15_000 }).toBe(1)
+  }
+  try {
+    await expect.poll(serverEvents, { timeout: 10_000 }).toBe(1)
+  } catch {
+    console.log('FALLBACK: sync did not start on reconnect within 10s; tapping the pill')
+    await expect.poll(async () => {
+      await page.getByRole('button', { name: /^Offline$|^\d+ pending|^Sync error|^Synced|^Not synced$/ }).click({ timeout: 1000 }).catch(() => {})
+      return serverEvents()
+    }, { timeout: 20_000 }).toBe(1)
+  }
+  await expect(page.getByRole('button', { name: /^Synced \d/ })).toBeVisible({ timeout: 15_000 })
+  expect(await pending()).toBe(0)
+
   const { data: rules } = await admin.from('service_rules').select('name').eq('owner_id', userId).ilike('name', '%oil%')
   expect(rules?.length).toBeGreaterThan(0)
 

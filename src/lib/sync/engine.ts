@@ -11,11 +11,8 @@ import { uploadPendingBlobs } from './uploads'
 const PAGE = 1000
 
 export const supabaseApply = (supabase: SupabaseClient): ApplyFn => async (table, row, baseVersion, opId) => {
-  // part_condition is a nullable enum on the server; the client uses '' for unspecified.
-  const snake = toSnake(row)
-  if (snake.part_condition === '') snake.part_condition = null
   const { data, error } = await supabase.rpc('apply_change', {
-    p_table: table, p_row: snake, p_base_version: baseVersion, p_op_id: opId,
+    p_table: table, p_row: toSnake(row), p_base_version: baseVersion, p_op_id: opId,
   })
   if (error) throw isRejection(error.code) ? new ChangeRejected(error.message, error.code) : new Error(error.message)
   return data

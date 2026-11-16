@@ -1,5 +1,5 @@
 import { resolveOdometer, toKm } from '@/lib/domain/units'
-import type { OdometerReading, PartType, ServiceEvent, ServiceItem, ServiceRule, Vehicle, Attachment } from '@/lib/domain/types'
+import type { PartCondition, OdometerReading, PartType, ServiceEvent, ServiceItem, ServiceRule, Vehicle, Attachment } from '@/lib/domain/types'
 import { stableId } from '@/lib/local/ids'
 import { compressImage } from '@/lib/local/images'
 import { saveRow, type TalaDb } from '@/lib/local/repo'
@@ -7,7 +7,7 @@ import { requestSync } from '@/lib/sync/engine'
 
 export type ItemInput = {
   partTypeId?: string; newPartTypeName?: string; description?: string; partReplaced: boolean
-  partBrand?: string; partNumber?: string; partCondition?: 'oem' | 'aftermarket' | 'used' | 'refurbished' | ''
+  partBrand?: string; partNumber?: string; partCondition?: PartCondition | ''
   cost: number; warrantyMonths?: number; warrantyDistance?: number
 }
 export type ServiceInput = {
@@ -63,7 +63,7 @@ export const logService = async (db: TalaDb, ownerId: string, input: ServiceInpu
         await saveRow<ServiceItem>(db, 'service_items', {
           eventId: ev.id, partTypeId: resolved[i], ruleId: rules.find((r) => r.partTypeId === resolved[i])?.id ?? null,
           description: it.description ?? '', partReplaced: it.partReplaced, partBrand: it.partBrand ?? '', partNumber: it.partNumber ?? '',
-          partCondition: it.partCondition ?? '', cost: it.cost, warrantyMonths: it.warrantyMonths ?? null,
+          partCondition: it.partCondition || null, cost: it.cost, warrantyMonths: it.warrantyMonths ?? null,
           warrantyDistanceKm: it.warrantyDistance == null ? null : toKm(it.warrantyDistance, veh.unit),
         }, ownerId)
       }

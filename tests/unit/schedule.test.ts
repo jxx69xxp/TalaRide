@@ -88,6 +88,19 @@ describe('schedule writes', () => {
     expect((await get(r.id)).active).toBe(true)
   })
 
+  it('null-able date/number columns go to the outbox as null, never empty string', async () => {
+    const r = await rule({ snoozedUntil: '2030-01-01', baselineOn: '2026-01-01', baselineOdometerKm: 5 })
+    await clearSnooze(db, U, r.id)
+    await saveInterval(db, U, r.id, 'km', null, 100)
+    const added = await addRule(db, U, vid, 'km', { part: { id: 'x', name: 'X' } as PartType, kind: 'replace', months: 1, distance: null })
+    void added
+    const sent: any[] = (await db.outbox.toArray()).filter((e) => e.table === 'service_rules').map((e) => e.payload)
+    const all = sent.flatMap((p) => ['baselineOn', 'snoozedUntil', 'baselineOdometerKm', 'intervalMonths', 'intervalDistanceKm'].filter((k) => k in p).map((k) => [k, p[k]]))
+    expect(all.filter(([, v]) => v === '')).toEqual([])
+    expect(sent.at(-1)).toMatchObject({ baselineOn: null, baselineOdometerKm: null, snoozedUntil: null, intervalDistanceKm: null })
+    expect(sent.find((p) => p.id === r.id && p.snoozedUntil === null && p.intervalMonths === 6)).toBeTruthy()
+  })
+
   it('every write produces an outbox entry', async () => {
     const r = await rule()
     let c = await outbox(r.id)

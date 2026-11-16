@@ -37,6 +37,19 @@ const mk = async (over: Partial<ServiceInput> = {}): Promise<ServiceInput> => ({
 const count = (t: string) => db.table(t).count()
 
 describe('logService', () => {
+  it('stores partCondition null (row and outbox) when unspecified, and keeps a chosen value', async () => {
+    await logService(db, U, await mk({ items: [
+      { partTypeId: await ptId('Engine oil & filter'), partReplaced: true, cost: 1 },
+      { partTypeId: await ptId('Air filter'), partReplaced: true, cost: 1, partCondition: '' },
+      { partTypeId: await ptId('Cabin filter'), partReplaced: true, cost: 1, partCondition: 'oem' },
+    ] }))
+    const items: any[] = await db.table('service_items').toArray()
+    expect(items.map((i) => i.partCondition).sort()).toEqual(['oem', null, null])
+    const sent: any[] = (await db.outbox.toArray()).filter((e) => e.table === 'service_items').map((e) => e.payload)
+    expect(sent.map((p) => p.partCondition).sort()).toEqual(['oem', null, null])
+    expect(sent.every((p) => p.warrantyMonths === null && p.warrantyDistanceKm === null)).toBe(true)
+  })
+
   it('writes 1 event, N items and 1 service odometer reading', async () => {
     const id = await logService(db, U, await mk())
     expect(await count('service_events')).toBe(1)
@@ -203,5 +216,13 @@ describe('compressImage', () => {
     await compressImage(new Blob(['raw']), 320)
     expect([canvas.width, canvas.height]).toEqual([320, 160])
     vi.unstubAllGlobals()
+  })
+})
+
+describe('createVehicleWithSchedule baselines', () => {
+  it('rules without a last-done date are queued with null baseline fields', async () => {
+    const sent: any[] = (await db.outbox.toArray()).filter((e) => e.table === 'service_rules').map((e) => e.payload)
+    expect(sent.length).toBeGreaterThan(0)
+    for (const p of sent) expect(p).toMatchObject({ baselineOn: null, baselineOdometerKm: null })
   })
 })
