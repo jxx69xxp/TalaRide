@@ -25,3 +25,14 @@ export const uploadPendingBlobs = async (
     await db.blobs.put({ id: row.id, blob: small ?? row.blob, uploaded: true })
   }
 }
+
+/**
+ * Full-size photo source: the local blob until it is uploaded (after that only a thumbnail is kept locally),
+ * else a signed Storage URL when online, else null.
+ */
+export const fullPhoto = async (
+  local: Record<string, unknown> | undefined, online: boolean, sign: () => Promise<string>,
+): Promise<Blob | string | null> => {
+  if (local && !local.uploaded && local.blob instanceof Blob) return local.blob
+  return online ? sign() : null
+}

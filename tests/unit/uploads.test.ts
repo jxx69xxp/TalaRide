@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, type TalaDb } from '@/lib/local/repo'
-import { uploadPendingBlobs } from '@/lib/sync/uploads'
+import { fullPhoto, uploadPendingBlobs } from '@/lib/sync/uploads'
 
 let db: TalaDb
 let n = 0
@@ -48,5 +48,19 @@ describe('uploadPendingBlobs', () => {
     expect(((await db.blobs.get('synced')) as any).uploaded).toBe(true)
     await uploadPendingBlobs(db, upload, async () => new Blob())
     expect(upload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('fullPhoto', () => {
+  const sign = vi.fn(async () => 'https://signed')
+  it('uses the local full blob until it is uploaded', async () => {
+    const blob = new Blob(['full'])
+    expect(await fullPhoto({ blob }, false, sign)).toBe(blob)
+    expect(sign).not.toHaveBeenCalled()
+  })
+  it('signs a URL once uploaded (or when no local blob), only when online', async () => {
+    expect(await fullPhoto({ blob: new Blob(['thumb']), uploaded: true }, true, sign)).toBe('https://signed')
+    expect(await fullPhoto(undefined, true, sign)).toBe('https://signed')
+    expect(await fullPhoto({ blob: new Blob(['thumb']), uploaded: true }, false, sign)).toBeNull()
   })
 })

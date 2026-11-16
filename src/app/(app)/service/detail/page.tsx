@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -8,11 +8,72 @@ import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { formatDistance } from '@/lib/domain/units'
-import type { PartType, ServiceEvent, ServiceItem, Shop } from '@/lib/domain/types'
+import type { Attachment, PartType, ServiceEvent, ServiceItem, Shop } from '@/lib/domain/types'
+import type { TalaDb } from '@/lib/local/repo'
+import { getSupabase } from '@/lib/supabase/browser'
+import { fullPhoto } from '@/lib/sync/uploads'
 import { useVehicles } from '@/features/vehicles/shared'
 import { deleteServiceEvent } from '@/features/service/actions'
 
 const php = (n: number) => n.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })
+
+/** Receipt thumbnails from local blobs; tap opens the full image (local until uploaded, else a signed URL). */
+function Photos({ db, eventId }: { db: TalaDb; eventId: string }) {
+  const atts = useLiveQuery(async () => {
+    const rows = ((await db.table('attachments').toArray()) as Attachment[])
+      .filter((a) => a.parentType === 'service_event' && a.parentId === eventId && !a.deletedAt)
+    return Promise.all(rows.map(async (a) => ({ a, local: await db.blobs.get(a.id) })))
+  }, [db, eventId])
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const [full, setFull] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    const urls: Record<string, string> = {}
+    for (const { a, local } of atts ?? []) if (local?.blob instanceof Blob) urls[a.id] = URL.createObjectURL(local.blob)
+    setThumbs(urls)
+    return () => Object.values(urls).forEach((u) => URL.revokeObjectURL(u))
+  }, [atts])
+  // Revoke the open full-size object URL when it changes or on unmount.
+  useEffect(() => () => { if (full?.startsWith('blob:')) URL.revokeObjectURL(full) }, [full])
+
+  if (!atts?.length) return null
+  const open = async (a: Attachment, local: Record<string, unknown> | undefined) => {
+    setMsg(null)
+    try {
+      const src = await fullPhoto(local, navigator.onLine, async () => {
+        const { data, error } = await getSupabase().storage.from('attachments').createSignedUrl(a.storagePath, 300)
+        if (error || !data) throw new Error(error?.message ?? 'no URL')
+        return data.signedUrl
+      })
+      if (src === null) return setMsg('Connect to the internet to see the full photo.')
+      setFull(typeof src === 'string' ? src : URL.createObjectURL(src))
+    } catch (err) {
+      setMsg(`Could not open the photo: ${(err as Error).message}`)
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-semibold">Receipt photos</h2>
+      <div className="flex flex-wrap gap-2">
+        {atts.map(({ a, local }, n) => (
+          <button key={a.id} type="button" onClick={() => void open(a, local)} aria-label={`Open receipt photo ${n + 1}`}
+            className="flex size-24 items-center justify-center overflow-hidden rounded-card border border-border bg-surface text-sm text-muted">
+            {thumbs[a.id] ? <img src={thumbs[a.id]} alt="" className="size-full object-cover" /> : `Photo ${n + 1}`}
+          </button>
+        ))}
+      </div>
+      {msg && <p role="alert" className="text-sm text-danger">{msg}</p>}
+      {full && (
+        <div role="dialog" aria-label="Receipt photo" className="fixed inset-0 z-20 flex flex-col gap-2 bg-bg p-4">
+          <Button variant="secondary" onClick={() => setFull(null)}>Close</Button>
+          <img src={full} alt="Receipt" className="min-h-0 flex-1 object-contain" />
+        </div>
+      )}
+    </section>
+  )
+}
 
 function Detail() {
   const id = useSearchParams().get('id')
@@ -69,6 +130,7 @@ function Detail() {
           )}
         </Card>
       ))}
+      <Photos db={db} eventId={e.id} />
       <div className="flex gap-2">
         <Link href={`/service/new?id=${e.id}`} className="flex min-h-tap flex-1 items-center justify-center rounded-card border border-border bg-surface px-4 font-medium">Edit</Link>
         <Button variant="danger" className="flex-1" disabled={busy} onClick={() => void remove()}>Delete</Button>
