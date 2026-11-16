@@ -4,7 +4,7 @@ test('sign-in sends code then asks for the 6-digit code', async ({ page }) => {
   await page.route('**/auth/v1/otp*', (r) => r.fulfill({ status: 200, json: {} }))
   await page.goto('/sign-in')
   await page.getByLabel('Email').fill('owner@example.com')
-  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByRole('button', { name: 'Send 6-Digit Verification Code' }).click()
   await expect(page.getByLabel('6-digit code')).toBeVisible()
 })
 
@@ -19,7 +19,7 @@ test('shell renders offline after one online load', async ({ page, context }) =>
   await page.reload() // now controlled by the SW
   await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Send code' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send 6-Digit Verification Code' })).toBeVisible()
   await page.goto('/')
   await expect(page).toHaveURL(/\/sign-in$/)
   await expect(page.getByLabel('Email')).toBeVisible()

@@ -5,6 +5,9 @@
   --bg: #faf8ff;
   --surface: #ffffff;
   --surface-low: #f2f3ff;
+  --surface-high: #e2e7ff;
+  --inverse: #283044;
+  --inverse-text: #eef0ff;
   --border: #e2e7ff;
   --text: #131b2e;
   --muted: #564338;
@@ -29,6 +32,9 @@
     --bg: #0f1422;
     --surface: #181f30;
     --surface-low: #20283b;
+    --surface-high: #2a3348;
+    --inverse: #eef0ff;
+    --inverse-text: #283044;
     --border: #2c3550;
     --text: #eef0ff;
     --muted: #c9b8ad;
@@ -45,6 +51,9 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-low: var(--surface-low);
+  --color-surface-high: var(--surface-high);
+  --color-inverse: var(--inverse);
+  --color-inverse-text: var(--inverse-text);
   --color-border: var(--border);
   --color-text: var(--text);
   --color-muted: var(--muted);

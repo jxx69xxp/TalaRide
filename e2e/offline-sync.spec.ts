@@ -42,7 +42,7 @@ test('offline service log survives reload, syncs online, and updates the schedul
   // Sign in through the real UI.
   await page.goto('/sign-in')
   await page.getByLabel('Email').fill(email)
-  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByRole('button', { name: 'Send 6-Digit Verification Code' }).click()
   await page.getByLabel('6-digit code').fill(await otpFor()) // the 6th digit submits on its own
   await expect(page).toHaveURL(/\/$/)
 

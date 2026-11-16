@@ -27,14 +27,23 @@ const friendly = (msg: string) =>
     : /fetch|network/i.test(msg) ? 'No connection. Connect to the internet to sign in, or keep using the app without an account.'
     : msg
 
-function InputRow({ icon, label, id, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { icon: IconName; label: string; id: string }) {
+/** Design input: filled, borderless, leading icon; label row with an optional right-side tag. */
+function InputRow({ icon, label, tag, labelIcon, id, trailing, ...props }: React.InputHTMLAttributes<HTMLInputElement> & {
+  icon: IconName; label: string; id: string; tag?: React.ReactNode; labelIcon?: IconName; trailing?: React.ReactNode
+}) {
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-mono text-xs font-bold uppercase tracking-wider">{label}</label>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="flex items-center gap-1 font-mono text-[11px] font-bold uppercase tracking-wider">
+          {labelIcon && <Icon name={labelIcon} className="size-3.5 text-primary" />}{label}
+        </label>
+        {tag}
+      </div>
       <div className="relative flex items-center">
         <Icon name={icon} className="pointer-events-none absolute left-3.5 size-5 text-muted" />
         <input id={id} {...props}
-          className="min-h-12 w-full rounded-xl border border-border bg-surface-low pl-11 pr-4 text-text placeholder:text-muted/70" />
+          className="h-13 w-full rounded-xl bg-surface-low pl-11 pr-11 text-text outline-none transition placeholder:text-muted/60 focus:bg-surface-high focus-visible:ring-2 focus-visible:ring-primary" />
+        {trailing}
       </div>
     </div>
   )
@@ -147,157 +156,253 @@ export default function SignIn() {
     router.replace('/')
   }
 
+  const [showPw, setShowPw] = useState(false)
+  const creating = tab === 'create'
+  const backToSignIn = () => { setSent(false); setError(null) }
+
   const header = (
-    <header className="sticky top-0 z-10 -mx-4 mb-2 flex h-16 items-center gap-2 bg-bg/80 px-4 backdrop-blur-xl">
-      {hasLocal ? (
-        <Link href="/" className="-ml-2 flex size-11 items-center justify-center rounded-lg"><Icon name="arrow_back" label="Back to the app" className="size-6" /></Link>
-      ) : sent ? (
-        <button type="button" onClick={() => { setSent(false); setError(null) }} className="-ml-2 flex size-11 items-center justify-center rounded-lg">
-          <Icon name="arrow_back" label="Back" className="size-6" />
-        </button>
-      ) : null}
-      <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
-      <span className="font-mono text-sm font-bold uppercase tracking-wider text-primary">TalaRide</span>
-      <span className="flex-1 truncate text-center font-display text-lg font-semibold">
-        {sent ? 'Verify email' : tab === 'create' ? 'Create account' : 'Sign in'}
-      </span>
-      <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-text"><Icon name="person" className="size-5" /></span>
+    <header className="sticky top-0 z-50 -mx-4 bg-bg/80 px-4 shadow-[0_1px_8px_rgba(0,0,0,0.04)] backdrop-blur-xl">
+      <div className="flex h-16 items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {hasLocal || sent ? (
+            hasLocal && !sent
+              ? <Link href="/" className="-ml-2 flex size-11 items-center justify-center rounded-lg active:scale-95"><Icon name="arrow_back" label="Go back" className="size-6" /></Link>
+              : <button type="button" onClick={backToSignIn} className="-ml-2 flex size-11 items-center justify-center rounded-lg active:scale-95"><Icon name="arrow_back" label="Go back" className="size-6" /></button>
+          ) : null}
+          <span className="flex items-center gap-1">
+            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">TalaRide</span>
+          </span>
+        </div>
+        <h1 className="min-w-0 flex-1 truncate px-1 text-center font-display text-base font-semibold min-[400px]:text-lg">
+          {sent ? 'Otp Verification' : creating ? 'Driver Registration' : 'Sign In'}
+        </h1>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-text"><Icon name="person" className="size-[18px]" /></span>
+      </div>
     </header>
   )
 
   if (sent) {
     return (
-      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col px-4 pb-8">
+      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col px-4 pb-6">
         {header}
-        <CodeStep email={email} busy={busy} error={error} phoneOnlyCount={phoneOnlyCount}
-          onVerify={(c) => void verify(c)} onResend={sendCode} onChangeEmail={() => { setSent(false); setError(null) }} />
+        <div className="pt-4">
+          <CodeStep email={email} busy={busy} error={error} phoneOnlyCount={phoneOnlyCount}
+            onVerify={(c) => void verify(c)} onResend={sendCode} onChangeEmail={backToSignIn}
+            onBack={backToSignIn} onOffline={useWithoutAccount} />
+        </div>
       </main>
     )
   }
 
-  const creating = tab === 'create'
-  return (
-    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-4 px-4 pb-8">
-      {header}
-
-      <div role="status" className={`flex items-start gap-3 rounded-xl px-4 py-3 ${online ? 'bg-ok/10' : 'bg-surface-low'}`}>
-        <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${online ? 'animate-pulse bg-ok' : 'bg-muted'}`} />
-        <div>
-          <p className={`font-mono text-xs font-bold uppercase tracking-wider ${online ? 'text-ok' : 'text-muted'}`}>{online ? 'Online' : 'Offline'}</p>
-          <p className="text-sm text-muted">
-            {online ? 'An account backs up your records, syncs your phones, and sends maintenance reminders.'
-              : 'You need a connection to sign in. You can still use the app without an account.'}
+  const statusBanner = (
+    <div role="status" className={`rounded-xl px-4 py-2 shadow-sm ${online ? 'bg-ok/10' : 'bg-surface-low'}`}>
+      <div className="flex items-start gap-2">
+        <span className="relative mt-1 flex size-2.5 shrink-0">
+          {online && <span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-75" />}
+          <span className={`relative inline-flex size-2.5 rounded-full ${online ? 'bg-ok' : 'bg-muted'}`} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className={`font-mono text-[11px] font-semibold uppercase tracking-wider ${online ? 'text-ok' : 'text-muted'}`}>
+              {online ? (creating ? 'Online · Cloud Registration' : 'Online Sync Active') : 'Offline'}
+            </p>
+            <span className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-ok">{online ? 'CLOUD SYNC' : 'LOCAL ONLY'}</span>
+          </div>
+          <p className="mt-0.5 text-xs leading-snug text-muted">
+            {online ? 'Connect your account to enable multi-device sync, cloud backups, and automated maintenance alerts.'
+              : 'You need a connection to sign in. You can still use TalaRide on this phone without an account.'}
           </p>
         </div>
       </div>
+    </div>
+  )
+
+  const oauthButtons = (
+    <div className="flex flex-col gap-2.5">
+      <div className="my-1 flex items-center gap-2">
+        <span className="h-px flex-1 bg-surface-high" />
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-muted">Instant Driver Auth</span>
+        <span className="h-px flex-1 bg-surface-high" />
+      </div>
+      <button type="button" onClick={() => void oauth('google')}
+        className="flex min-h-12 items-center justify-center gap-3 rounded-xl bg-surface px-4 font-semibold shadow-sm transition active:scale-[0.99]">
+        <GoogleLogo /> Continue with Google
+      </button>
+      <button type="button" onClick={() => void oauth('apple')}
+        className="flex min-h-12 items-center justify-center gap-3 rounded-xl bg-surface px-4 font-semibold shadow-sm transition active:scale-[0.99]">
+        <AppleLogo /> Continue with Apple
+      </button>
+      {oauthError && <p role="alert" className="text-sm text-danger">{oauthError}</p>}
+    </div>
+  )
+
+  if (creating) {
+    return (
+      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-4 px-4 pb-10">
+        {header}
+        <div className="pt-2">{statusBanner}</div>
+        <div>
+          <span className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wide text-primary shadow-sm">
+            <Icon name="shield" className="size-4" /> Driver Cloud Pass
+          </span>
+          <h2 className="mb-1 text-[26px] font-semibold leading-8 tracking-tight">Create TalaRide Account</h2>
+          <p className="leading-relaxed text-muted">Sync your fleet, get timely PMS push notifications, and back up your lifetime parts history.</p>
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); void sendCode() }} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 rounded-xl bg-surface p-4 shadow-sm">
+            <InputRow id="name" icon="person" label="Driver Name / Nickname" autoComplete="name" required placeholder="e.g., Juan dela Cruz"
+              tag={<span className="font-mono text-[10px] font-bold text-primary">REQUIRED</span>}
+              value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="flex flex-col gap-1.5">
+              <InputRow id="email" icon="mail" label="Email Address" type="email" autoComplete="email" required placeholder="juan@talaride.ph"
+                tag={<span className="font-mono text-[10px] font-bold text-primary">FOR OTP AUTH</span>}
+                value={email} onChange={(e) => setEmail(e.target.value)} />
+              <p className="flex items-start gap-2 rounded-lg bg-surface-low p-2.5 text-xs leading-tight text-muted">
+                <Icon name="info" className="mt-px size-4 text-primary" /> Used for 6-digit OTP verification &amp; PMS fallback alerts. No spam.
+              </p>
+            </div>
+          </div>
+          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          <div className="flex flex-col gap-2 pt-1">
+            <button type="submit" disabled={busy}
+              className="flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 font-display text-base font-semibold text-primary-text shadow-md transition active:scale-[0.98] disabled:opacity-60">
+              {busy ? 'Sending code…' : 'Create Account & Get 6-Digit Code'} <Icon name="arrow_forward" />
+            </button>
+            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted">
+              <Icon name="lock" className="size-3.5" /> Zero ads. Your records stay yours.
+            </p>
+          </div>
+        </form>
+
+        {oauthButtons}
+
+        <div className="relative my-2 flex items-center justify-center">
+          <span className="h-px w-full bg-surface-high" />
+          <span className="absolute bg-bg px-3 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted">Or choose resilience</span>
+        </div>
+        <div className="rounded-xl bg-surface p-4 shadow-sm">
+          <div className="flex items-start gap-2">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-high shadow-inner"><Icon name="cloud_off" className="size-6" /></span>
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <h3 className="font-display text-lg font-semibold">Driver Privacy &amp; Air-Gap Mode</h3>
+                <span className="rounded bg-surface-high px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider">Local</span>
+              </div>
+              <p className="mt-1 leading-relaxed text-muted">Prefer not to create an account? You can use TalaRide completely offline on this phone. Sign in later to back it up.</p>
+              <button type="button" onClick={useWithoutAccount}
+                className="mt-4 flex w-full items-center justify-between rounded-lg bg-surface-low px-4 py-3 font-semibold transition active:scale-[0.98]">
+                <span className="flex items-center gap-2"><Icon name="storage" className="size-[18px] text-muted" />Continue Without Account (Local Mode)</span>
+                <Icon name="chevron_right" className="size-[18px] text-muted" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="mt-2 pb-4 text-center text-muted">
+          Already have a driver account?{' '}
+          <button type="button" onClick={() => { setTab('signin'); setError(null) }} className="min-h-tap font-semibold text-primary underline underline-offset-4">Sign In</button>
+        </p>
+      </main>
+    )
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col px-4 pb-8">
+      {header}
+      <div className="mb-4 pt-2">{statusBanner}</div>
 
       <button type="button" onClick={useWithoutAccount}
-        className="flex min-h-12 items-center justify-between gap-2 rounded-xl bg-surface-low px-4 py-2 text-left">
-        <span className="flex items-center gap-3 text-sm">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-surface"><Icon name="phone" className="size-5 text-muted" /></span>
-          {hasLocal ? 'Not now?' : 'No signal, or rather stay local?'}
+        className="mb-6 flex items-center justify-between rounded-xl bg-surface-low px-4 py-2.5 text-left shadow-sm transition">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-high text-muted"><Icon name="cloud_off" className="size-[18px]" /></span>
+          <span className="truncate text-xs">{hasLocal ? 'Not ready to sign in?' : 'No internet or prefer staying local?'}</span>
         </span>
-        <span className="shrink-0 font-mono text-xs font-bold text-primary">{hasLocal ? 'Back to the app →' : 'Use without account →'}</span>
+        <span className="ml-2 shrink-0 font-mono text-[11px] font-bold text-primary">{hasLocal ? 'Back to the App →' : 'Local Offline Mode →'}</span>
       </button>
 
-      <div className="flex flex-col items-center gap-1 text-center">
-        <div className="relative mb-2">
-          <img src="/icons/icon-192.png" alt="" width={64} height={64} className="rounded-2xl shadow-md" />
+      <div className="mb-6 flex flex-col items-center text-center">
+        <div className="relative mb-2 flex size-16 items-center justify-center rounded-2xl bg-surface p-2 shadow-md">
+          <img src="/icons/icon-192.png" alt="" width={48} height={48} className="size-full rounded-xl object-contain" />
+          <span className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full bg-ok text-white shadow-sm"><Icon name="bolt" className="size-3" /></span>
         </div>
-        <h1 className="text-3xl font-semibold">{creating ? 'Create your account' : hasLocal ? 'Back up your records' : 'Welcome back'}</h1>
-        <p className="text-muted">
-          {hasLocal ? 'Sign in or create an account. Everything on this phone moves into it.' : 'Your cars, service history, parts and maintenance reminders.'}
+        <h2 className="text-[26px] font-semibold leading-8 tracking-tight">{hasLocal ? 'Back Up Your Garage' : 'Welcome back, Driver'}</h2>
+        <p className="mt-1 max-w-xs text-sm text-muted">
+          {hasLocal ? 'Sign in or create an account. Everything on this phone moves into it.' : 'Access your vehicle garage, service logs, and maintenance alerts.'}
         </p>
       </div>
 
-      <div role="tablist" aria-label="Sign in or create account" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-low p-1">
-        {([['signin', 'Sign in', 'login'], ['create', 'Create account', 'person_add']] as const).map(([t, label, icon]) => (
+      <div role="tablist" aria-label="Sign in or create account" className="mb-6 grid grid-cols-2 rounded-xl bg-surface-high/60 p-1 shadow-sm">
+        {([['signin', 'Sign In', 'login'], ['create', 'Create Account', 'person_add']] as const).map(([t, label, icon]) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setError(null) }}
-            className={`flex min-h-tap items-center justify-center gap-1.5 rounded-lg font-mono text-sm font-bold ${tab === t ? 'bg-surface text-primary shadow-sm' : 'text-muted'}`}>
+            className={`flex min-h-tap items-center justify-center gap-1.5 rounded-lg px-3 font-mono text-[11px] font-bold transition ${tab === t ? 'bg-surface text-primary shadow-sm' : 'text-muted'}`}>
             <Icon name={icon} className="size-4" /> {label}
           </button>
         ))}
       </div>
 
-      <div className="flex flex-col gap-4 rounded-2xl bg-surface p-5 shadow-md">
-        <form onSubmit={(e) => { e.preventDefault(); void sendCode() }} className="flex flex-col gap-4">
-          {creating && (
-            <InputRow id="name" icon="person" label="Your name (optional)" autoComplete="name" placeholder="e.g. Juan dela Cruz"
-              value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-          <InputRow id="email" icon="mail" label="Email" type="email" autoComplete="email" required placeholder="you@example.com"
-            value={email} onChange={(e) => setEmail(e.target.value)} />
-          <p className="flex items-start gap-2 rounded-xl bg-surface-low p-3 text-sm text-muted">
-            <Icon name="shield" className="mt-0.5 size-4 text-primary" />
-            {creating ? 'We\'ll email you a 6-digit code to confirm it\'s you. No password needed.'
-              : 'We\'ll email you a 6-digit code. Type it here; no link to open, so it works in the installed app.'}
+      <div className="mb-6 rounded-2xl bg-surface p-6 shadow-md">
+        <form onSubmit={(e) => { e.preventDefault(); void sendCode() }} className="mb-6 flex flex-col gap-2">
+          <InputRow id="email" icon="mail" labelIcon="car" label="Driver Email Address" type="email" autoComplete="email" required
+            placeholder="driver@example.ph" value={email} onChange={(e) => setEmail(e.target.value)}
+            tag={<span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">PASSWORDLESS OTP</span>} />
+          <p className="mb-2 flex items-start gap-2 rounded-xl bg-surface-low p-2.5 text-xs leading-snug text-muted">
+            <Icon name="phone" className="mt-px size-[18px] text-primary" />
+            We&apos;ll send a 6-digit verification code to your email. Works seamlessly with the installed app (no broken redirect links).
           </p>
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           <button type="submit" disabled={busy}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-lg font-semibold text-primary-text shadow-md disabled:opacity-60">
-            {busy ? 'Please wait…' : creating ? 'Create account and get code' : 'Send code'} <Icon name="arrow_forward" />
+            className="flex min-h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-[15px] font-bold text-primary-text shadow-md transition active:scale-[0.99] disabled:opacity-60">
+            {busy ? 'Sending code…' : 'Send 6-Digit Verification Code'} <Icon name="arrow_forward" />
           </button>
         </form>
 
-        {!creating && (
-          <details className="group -mx-5 -mb-5 rounded-b-2xl bg-surface-low/60 px-5 py-2">
-            <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between font-mono text-sm font-semibold text-muted">
-              <span className="flex items-center gap-2"><Icon name="lock" className="size-4" /> Or sign in with password</span>
-              <Icon name="expand_more" className="size-5 transition group-open:rotate-180" />
-            </summary>
-            <form onSubmit={(e) => void withPassword(e)} className="flex flex-col gap-3 pb-3 pt-1">
-              <InputRow id="password" icon="lock" label="Password" type="password" autoComplete="current-password" required
-                value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button type="button" onClick={() => setForgot((f) => !f)} className="min-h-tap self-start text-sm font-semibold text-primary">
-                Forgot password?
-              </button>
-              {forgot && (
-                <p className="rounded-xl bg-surface p-3 text-sm text-muted">
-                  Sign in with an email code above, then set a new password in Settings.
-                </p>
-              )}
-              <button type="submit" disabled={busy || !email}
-                className="flex min-h-tap items-center justify-center gap-2 rounded-xl bg-text px-4 font-semibold text-bg disabled:opacity-60">
-                Sign in with password
-              </button>
-            </form>
-          </details>
-        )}
+        <details className="group -mx-6 -mb-6 rounded-b-2xl bg-surface-low/50 px-6 pb-1 pt-4">
+          <summary className="flex min-h-tap cursor-pointer list-none select-none items-center justify-between text-muted">
+            <span className="flex items-center gap-2 font-mono text-[11px] font-semibold"><Icon name="key" className="size-4" /> Or sign in with password</span>
+            <Icon name="expand_more" className="size-[18px] transition group-open:rotate-180" />
+          </summary>
+          <form onSubmit={(e) => void withPassword(e)} className="flex flex-col gap-2 pb-2 pt-2">
+            <InputRow id="password" icon="lock" label="Garage Password" type={showPw ? 'text' : 'password'} autoComplete="current-password" required
+              placeholder="Enter your password" value={password} onChange={(e) => setPassword(e.target.value)}
+              tag={<button type="button" onClick={() => setForgot((f) => !f)} className="min-h-tap font-mono text-[10px] font-bold text-primary">Forgot Password?</button>}
+              trailing={
+                <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute right-1 flex size-10 items-center justify-center text-muted">
+                  <Icon name={showPw ? 'visibility_off' : 'visibility'} label={showPw ? 'Hide password' : 'Show password'} className="size-5" />
+                </button>
+              } />
+            {forgot && (
+              <p className="rounded-xl bg-surface p-3 text-sm text-muted">Sign in with an email code above, then set a new password in Settings.</p>
+            )}
+            <button type="submit" disabled={busy || !email}
+              className="flex min-h-tap items-center justify-center gap-1.5 rounded-xl bg-inverse font-bold text-inverse-text shadow-sm transition active:scale-[0.99] disabled:opacity-60">
+              Authenticate via Password <Icon name="lock_open" className="size-4" />
+            </button>
+          </form>
+        </details>
       </div>
 
-      <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-border" />
-        <span className="font-mono text-xs font-semibold uppercase tracking-widest text-muted">Or continue with</span>
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <button type="button" onClick={() => void oauth('google')}
-        className="flex min-h-12 items-center justify-center gap-3 rounded-xl bg-surface px-4 font-semibold shadow-sm">
-        <GoogleLogo /> Continue with Google
-      </button>
-      <button type="button" onClick={() => void oauth('apple')}
-        className="flex min-h-12 items-center justify-center gap-3 rounded-xl bg-surface px-4 font-semibold shadow-sm">
-        <AppleLogo /> Continue with Apple
-      </button>
-      {oauthError && <p role="alert" className="-mt-2 text-sm text-danger">{oauthError}</p>}
+      <div className="mb-6">{oauthButtons}</div>
 
-      <div className="flex items-start gap-3 rounded-2xl bg-surface-low p-4">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"><Icon name="storage" className="size-4" /></span>
-        <div>
-          <p className="font-mono text-sm font-bold">Works without signal</p>
-          <p className="text-sm text-muted">Your records are saved on this phone first, so you can log a service at the shop with no signal. They sync when you&apos;re back online.</p>
+      <div className="mb-6 rounded-2xl bg-surface-low p-4 shadow-sm">
+        <div className="flex items-start gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"><Icon name="shield" className="size-[18px]" /></span>
+          <div>
+            <p className="font-mono text-[11px] font-bold">Local-First Architecture Shield</p>
+            <p className="mt-0.5 text-xs leading-snug text-muted">
+              Your phone&apos;s built-in database keeps your <strong className="text-text">service logs</strong> safe on-device even if your network disconnects or your sign-in expires.
+            </p>
+          </div>
         </div>
       </div>
 
-      <div className="flex flex-col items-center gap-1 text-center text-sm">
-        <p className="text-muted">
-          {creating ? 'Already have an account? ' : 'New to TalaRide? '}
-          <button type="button" onClick={() => { setTab(creating ? 'signin' : 'create'); setError(null) }} className="min-h-tap font-semibold text-primary">
-            {creating ? 'Sign in' : 'Create account'}
-          </button>
+      <div className="flex flex-col items-center gap-2 text-center">
+        <p className="flex items-center gap-2 text-xs text-muted">
+          New to TalaRide?
+          <button type="button" onClick={() => { setTab('create'); setError(null) }} className="min-h-tap font-mono text-[11px] font-bold text-primary">Create Driver Account</button>
         </p>
         {!hasLocal && (
-          <button type="button" onClick={useWithoutAccount} className="flex min-h-tap items-center gap-1.5 rounded-xl px-4 font-semibold text-muted">
-            <Icon name="phone" className="size-4" /> Skip for now: use without an account
+          <button type="button" onClick={useWithoutAccount} className="flex min-h-tap items-center gap-1.5 rounded-xl px-4 font-mono text-[11px] font-semibold text-muted">
+            <Icon name="power" className="size-4" /> Skip for now (Local-only mode)
           </button>
         )}
       </div>
