@@ -17,8 +17,8 @@ const all = async (q: () => { range(a: number, b: number): PromiseLike<{ data: R
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await q().range(from, from + PAGE - 1)
     if (error) throw error
-    out.push(...data!)
-    if (data!.length < PAGE) return out
+    if (!data?.length) return out // a server max-rows below PAGE must not end paging early
+    out.push(...data)
   }
 }
 const byOwner = (rows: Row[]) => {

@@ -98,7 +98,41 @@ describe('runReminders', () => {
     expect(mine).toHaveLength(1)
     expect(mine[0].subject).toBe('TalaRide: 1 service(s) need attention')
     expect(mine[0].text).toContain('Civic: Replace engine oil — overdue (2026-07-01)')
-    const { data: rows } = await admin.from('reminder_deliveries').select('rule_id,channel').eq('owner_id', p.id)
-    expect(rows).toEqual([{ rule_id: r1, channel: 'email' }])
+    // the fallback email delivered the push lines, so the push claim stands too
+    const { data: rows } = await admin.from('reminder_deliveries').select('rule_id,channel').eq('owner_id', p.id).order('channel')
+    expect(rows).toEqual([{ rule_id: r1, channel: 'push' }, { rule_id: r1, channel: 'email' }])
+  })
+
+  it('403 on every sub (e.g. rotated VAPID key) -> fallback email, both claims kept, same-day rerun silent', async () => {
+    const p = await seedOwner('rem403', false)
+    const r1 = await p.rule('Replace engine oil', '2026-01-01')
+    const f = fakes(() => { throw { statusCode: 403 } })
+    await runReminders(admin, { push: f.push, email: f.email, now })
+    const mine = f.emails.filter((e) => e.to === p.email)
+    expect(mine).toHaveLength(1)
+    expect(mine[0].text).toContain('Civic: Replace engine oil — overdue (2026-07-01)')
+    const { data: subs } = await admin.from('push_subscriptions').select('id').eq('owner_id', p.id)
+    expect(subs).toHaveLength(1)
+    const { data: rows } = await admin.from('reminder_deliveries').select('rule_id,channel').eq('owner_id', p.id).order('channel')
+    expect(rows).toEqual([{ rule_id: r1, channel: 'push' }, { rule_id: r1, channel: 'email' }])
+
+    const again = fakes(() => { throw { statusCode: 403 } })
+    await runReminders(admin, { push: again.push, email: again.email, now })
+    expect(again.emails.filter((e) => e.to === p.email)).toHaveLength(0)
+  })
+
+  it('fallback email omits a reminder already pushed on an earlier day', async () => {
+    const p = await seedOwner('remfb', false)
+    const a = await p.rule('Replace engine oil', '2026-01-01') // overdue
+    const b = await p.rule('Replace air filter', '2026-05-20') // due soon, pushed earlier
+    await admin.from('reminder_deliveries').insert({ owner_id: p.id, rule_id: b, due_key: '2026-05-20|10000:due_soon', channel: 'push' }).throwOnError()
+    const f = fakes(() => { throw { statusCode: 410 } })
+    await runReminders(admin, { push: f.push, email: f.email, now })
+    const mine = f.emails.filter((e) => e.to === p.email)
+    expect(mine).toHaveLength(1)
+    expect(mine[0].text).toContain('Replace engine oil')
+    expect(mine[0].text).not.toContain('Replace air filter')
+    const { data: rows } = await admin.from('reminder_deliveries').select('rule_id,channel').eq('owner_id', p.id).eq('channel', 'email')
+    expect(rows).toEqual([{ rule_id: a, channel: 'email' }])
   })
 })

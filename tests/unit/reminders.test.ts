@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DueResult } from '@/lib/domain/due'
 import { channelsFor, dueKey, planOwner, type PlanEntry } from '@/lib/reminders/plan'
 import { sendOwner, type SendDeps } from '@/lib/reminders/send'
@@ -77,19 +77,31 @@ describe('sendOwner', () => {
   const sub = (id: string) => ({ id, endpoint: `https://push.example/${id}`, p256dh: 'k', auth: 'a' })
   const plan = (channels: Array<'push' | 'email'>): PlanEntry[] =>
     planOwner({ week: 'W', rules: [rule('r1', due('overdue')), rule('r2', due('due_soon'), { name: 'tires', kind: 'inspect' })], sent: new Set(), channels })
+  // claims behave like the unique index: a key already held is not returned again
   const mkDeps = (over: Partial<SendDeps> = {}) => {
     let n = 0
+    const held = new Map<string, string>() // id -> key
     const deps = {
       push: vi.fn(async () => {}),
       email: vi.fn(async () => {}),
-      claim: vi.fn(async (rows: Array<{ ruleId: string; dueKey: string; channel: 'push' | 'email' }>) => rows.map((r) => ({ ...r, id: `c${n++}` }))),
-      unclaim: vi.fn(async () => {}),
+      claim: vi.fn(async (rows: Array<{ ruleId: string; dueKey: string; channel: 'push' | 'email' }>) =>
+        rows.flatMap((r) => {
+          const key = `${r.ruleId}|${r.dueKey}|${r.channel}`
+          if ([...held.values()].includes(key)) return []
+          const id = `c${n++}`
+          held.set(id, key)
+          return [{ ...r, id }]
+        })),
+      unclaim: vi.fn(async (ids: string[]) => { for (const id of ids) held.delete(id) }),
       deleteSub: vi.fn(async () => {}),
       touchSub: vi.fn(async () => {}),
       ...over,
     }
-    return deps
+    return Object.assign(deps, { held })
   }
+  let errSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  afterEach(() => { errSpy.mockRestore() })
   const owner = { email: 'o@x.test', subs: [sub('s1'), sub('s2')], channels: ['push', 'email'] as Array<'push' | 'email'> }
 
   it('one batched push per subscription and one email, listing all claimed lines', async () => {
@@ -127,13 +139,57 @@ describe('sendOwner', () => {
     expect(r).toMatchObject({ sentPush: 0, sentEmail: 1, pruned: 1 })
   })
 
-  it('a transient push failure keeps no claim and does not fall back while a sub remains', async () => {
-    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 500 } }) })
+  it('403 on every sub (push-only) -> one fallback email with the push lines, push claims kept, same-day rerun silent', async () => {
+    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 403 } }) })
+    const o = { ...owner, channels: ['push' as const] }
+    const r = await sendOwner(deps, o, plan([...both]))
+    expect(deps.deleteSub).not.toHaveBeenCalled()
+    expect(deps.unclaim).not.toHaveBeenCalled()
+    expect(deps.email).toHaveBeenCalledTimes(1)
+    expect(deps.email).toHaveBeenCalledWith('o@x.test', 'TalaRide: 2 service(s) need attention',
+      'Civic: Replace engine oil — overdue (2026-11-01 or 15,000 km)\nCivic: Inspect tires — due soon (2026-11-01 or 15,000 km)')
+    expect([...deps.held.values()].map((k) => k.split('|').pop()).sort()).toEqual(['email', 'email', 'push', 'push'])
+    expect(r).toMatchObject({ sentPush: 0, sentEmail: 1, pruned: 0 })
+    expect(errSpy).toHaveBeenCalled()
+
+    const again = await sendOwner(deps, o, plan([...both]))
+    expect(deps.push).toHaveBeenCalledTimes(2) // first run only
+    expect(deps.email).toHaveBeenCalledTimes(1)
+    expect(again).toMatchObject({ sentPush: 0, sentEmail: 0 })
+  })
+
+  it('403 on every sub with email unconfigured -> push claims released for retry', async () => {
+    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 403 } }), email: null })
     const r = await sendOwner(deps, { ...owner, channels: ['push'] }, plan([...both]))
     expect(deps.unclaim).toHaveBeenCalledWith(['c0', 'c1'])
-    expect(deps.deleteSub).not.toHaveBeenCalled()
+    expect(deps.held.size).toBe(0)
+    expect(r).toMatchObject({ sentPush: 0, sentEmail: 0, skipped: 1 })
+    expect(errSpy).toHaveBeenCalled()
+  })
+
+  it('403 with a profile lacking an email -> push claims released', async () => {
+    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 403 } }) })
+    await sendOwner(deps, { ...owner, email: '', channels: ['push'] }, plan([...both]))
     expect(deps.email).not.toHaveBeenCalled()
+    expect(deps.held.size).toBe(0)
+  })
+
+  it('fallback email failure releases push and email claims', async () => {
+    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 403 } }), email: vi.fn(async () => { throw new Error('down') }) })
+    const r = await sendOwner(deps, { ...owner, channels: ['push'] }, plan([...both]))
+    expect(deps.held.size).toBe(0)
     expect(r).toMatchObject({ sentPush: 0, sentEmail: 0 })
+    expect(errSpy).toHaveBeenCalled()
+  })
+
+  it('fallback email lists only this run\'s push lines, not reminders pushed on an earlier day', async () => {
+    // B (due soon) was pushed on an earlier day; today A is overdue; the only sub returns 410
+    const rules = [rule('A', due('overdue')), rule('B', due('due_soon'), { name: 'tires', kind: 'inspect' })]
+    const p = planOwner({ week: 'W', rules, sent: new Set([`B|${dueKey(due('due_soon'), 'due_soon', 'W')}|push`]), channels: [...both] })
+    const deps = mkDeps({ push: vi.fn(async () => { throw { statusCode: 410 } }) })
+    await sendOwner(deps, { ...owner, subs: [sub('s1')], channels: ['push'] }, p)
+    expect(deps.email).toHaveBeenCalledWith('o@x.test', 'TalaRide: 1 service(s) need attention',
+      'Civic: Replace engine oil — overdue (2026-11-01 or 15,000 km)')
   })
 
   it('one sub gone, another works -> push kept', async () => {
@@ -157,6 +213,7 @@ describe('sendOwner', () => {
     const r = await sendOwner(deps, { ...owner, subs: [], channels: ['email'] }, plan([...both]))
     expect(deps.unclaim).toHaveBeenCalledWith(['c0', 'c1'])
     expect(r.sentEmail).toBe(0)
+    expect(errSpy).toHaveBeenCalled()
   })
 
   it('unconfigured channel is skipped, not claimed; push unconfigured falls back to email', async () => {
@@ -173,6 +230,9 @@ describe('sendOwner', () => {
 })
 
 describe('GET /api/cron/send-reminders', () => {
+  let saved: string | undefined
+  beforeEach(() => { saved = process.env.CRON_SECRET })
+  afterEach(() => { if (saved === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = saved })
   it('without the bearer -> 401', async () => {
     process.env.CRON_SECRET = 'cron-test-secret'
     expect((await GET(new Request('http://x/api/cron/send-reminders'))).status).toBe(401)
