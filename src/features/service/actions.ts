@@ -1,4 +1,4 @@
-import { toKm } from '@/lib/domain/units'
+import { resolveOdometer, toKm } from '@/lib/domain/units'
 import type { OdometerReading, PartType, ServiceEvent, ServiceItem, ServiceRule, Vehicle, Attachment } from '@/lib/domain/types'
 import { stableId } from '@/lib/local/ids'
 import { compressImage } from '@/lib/local/images'
@@ -33,7 +33,9 @@ export const logService = async (db: TalaDb, ownerId: string, input: ServiceInpu
       db.table('odometer_readings'), db.table('part_types'), db.table('attachments'), db.outbox, db.blobs], async () => {
       const veh: Vehicle | undefined = await db.table('vehicles').get(input.vehicleId)
       if (!veh) throw new Error('Vehicle not found')
-      const odometerKm = toKm(input.odometer, veh.unit)
+      const prior: OdometerReading[] = await db.table('odometer_readings').where('vehicleId').equals(veh.id).toArray()
+      const highs = prior.filter((r) => !r.deletedAt && !r.flaggedLower).map((r) => r.valueKm)
+      const { km: odometerKm, lower } = resolveOdometer(input.odometer, veh.unit, highs.length ? Math.max(...highs) : null)
       const live: PartType[] = (await db.table('part_types').toArray()).filter((p) => !p.deletedAt)
       const byName = new Map(live.map((p) => [p.name.trim().toLowerCase(), p.id]))
       const rules: ServiceRule[] = (await db.table('service_rules').where('vehicleId').equals(veh.id).toArray())
@@ -65,10 +67,8 @@ export const logService = async (db: TalaDb, ownerId: string, input: ServiceInpu
           warrantyDistanceKm: it.warrantyDistance == null ? null : toKm(it.warrantyDistance, veh.unit),
         }, ownerId)
       }
-      const prior: OdometerReading[] = await db.table('odometer_readings').where('vehicleId').equals(veh.id).toArray()
-      const high = Math.max(0, ...prior.filter((r) => !r.deletedAt && !r.flaggedLower).map((r) => r.valueKm))
       await saveRow<OdometerReading>(db, 'odometer_readings', {
-        vehicleId: veh.id, readOn: input.date, valueKm: odometerKm, source: 'service', flaggedLower: odometerKm < high,
+        vehicleId: veh.id, readOn: input.date, valueKm: odometerKm, source: 'service', flaggedLower: lower,
       }, ownerId)
       for (const p of photos) {
         const a = crypto.randomUUID()

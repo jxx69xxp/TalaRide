@@ -1,5 +1,5 @@
 import { DEFAULT_PART_TYPES, type TemplateRule, type Powertrain } from '@/lib/domain/templates'
-import { toKm, type Unit } from '@/lib/domain/units'
+import { resolveOdometer, toKm, type Unit } from '@/lib/domain/units'
 import { todayIn } from '@/lib/domain/dates'
 import type { OdometerReading, PartType, ServiceRule, Vehicle } from '@/lib/domain/types'
 import { stableId } from '@/lib/local/ids'
@@ -65,10 +65,9 @@ export const logMileage = async (
 ): Promise<{ saved: boolean; needsConfirm: boolean }> => {
   const veh: Vehicle | undefined = await db.table('vehicles').get(vehicleId)
   if (!veh) throw new Error('Vehicle not found')
-  const valueKm = toKm(value, veh.unit)
   const rows: OdometerReading[] = await db.table('odometer_readings').where('vehicleId').equals(vehicleId).toArray()
-  const high = Math.max(0, ...rows.filter((r) => !r.deletedAt && !r.flaggedLower).map((r) => r.valueKm))
-  const lower = valueKm < high
+  const highs = rows.filter((r) => !r.deletedAt && !r.flaggedLower).map((r) => r.valueKm)
+  const { km: valueKm, lower } = resolveOdometer(value, veh.unit, highs.length ? Math.max(...highs) : null)
   if (lower && !confirmLower) return { saved: false, needsConfirm: true }
   await saveRow<OdometerReading>(db, 'odometer_readings', { vehicleId, readOn, valueKm, source: 'manual', flaggedLower: lower }, ownerId)
   requestSync()

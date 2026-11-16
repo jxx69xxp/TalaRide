@@ -28,7 +28,7 @@ export default function Parts() {
       </Select>
       {rows?.length === 0 && <EmptyState title="No parts logged">Log a service to see when each part was last replaced.</EmptyState>}
       {rows?.map((r) => (
-        <Link key={r.partTypeId} href={`/parts/detail?type=${r.partTypeId}`}>
+        <Link key={r.partTypeId} href={`/parts/detail?type=${r.partTypeId}&vehicle=${v.id}`}>
           <Card className="flex flex-col gap-1">
             <p className="font-medium">{r.partTypeName}</p>
             <p className="text-sm text-muted">{r.lastDate} · {formatDistance(r.lastOdometerKm, v.unit)}{r.shopName ? ` · ${r.shopName}` : ''} · {php(r.cost)}</p>

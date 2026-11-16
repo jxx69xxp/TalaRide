@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, saveRow, type TalaDb } from '@/lib/local/repo'
 import { stableId } from '@/lib/local/ids'
-import { createVehicleWithSchedule } from '@/features/vehicles/actions'
+import { createVehicleWithSchedule, logMileage } from '@/features/vehicles/actions'
 import { logService, type ServiceInput } from '@/features/service/actions'
 import { historyFor, cursorOf, partsSummary } from '@/features/service/queries'
 import { compressImage } from '@/lib/local/images'
@@ -118,6 +118,21 @@ describe('logService', () => {
 
   it('rejects an empty item list', async () => {
     await expect(logService(db, U, await mk({ items: [] }))).rejects.toThrow()
+  })
+})
+
+describe('mile vehicles', () => {
+  beforeEach(async () => {
+    await saveRow(db, 'vehicles', { id: vid, unit: 'mi' }, U)
+    await saveRow(db, 'odometer_readings', { vehicleId: vid, readOn: '2026-02-01', valueKm: 5001, source: 'manual', flaggedLower: false }, U)
+  })
+  it('logService with the default (rounded) odometer is not flagged and keeps high km', async () => {
+    const id = await logService(db, U, await mk({ odometer: 3107 }))
+    expect(((await db.table('service_events').get(id)) as any).odometerKm).toBe(5001)
+    expect((await db.table('odometer_readings').toArray()).filter((r: any) => r.source === 'service' && r.flaggedLower)).toHaveLength(0)
+  })
+  it('logMileage with the default odometer saves without confirmation', async () => {
+    expect(await logMileage(db, U, vid, '2026-03-01', 3107, false)).toEqual({ saved: true, needsConfirm: false })
   })
 })
 
