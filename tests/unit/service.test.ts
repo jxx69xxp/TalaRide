@@ -44,9 +44,9 @@ describe('logService', () => {
       { partTypeId: await ptId('Cabin filter'), partReplaced: true, cost: 1, partCondition: 'oem' },
     ] }))
     const items: any[] = await db.table('service_items').toArray()
-    expect(items.map((i) => i.partCondition).sort()).toEqual(['oem', null, null])
+    expect(items.map((i) => i.partCondition).sort((a, b) => String(a).localeCompare(String(b)))).toEqual([null, null, 'oem'])
     const sent: any[] = (await db.outbox.toArray()).filter((e) => e.table === 'service_items').map((e) => e.payload)
-    expect(sent.map((p) => p.partCondition).sort()).toEqual(['oem', null, null])
+    expect(sent.map((p) => p.partCondition).sort((a, b) => String(a).localeCompare(String(b)))).toEqual([null, null, 'oem'])
     expect(sent.every((p) => p.warrantyMonths === null && p.warrantyDistanceKm === null)).toBe(true)
   })
 
