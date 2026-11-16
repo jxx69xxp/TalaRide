@@ -1,6 +1,7 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
-const VERSION = 'v8'
+const VERSION = 'v9'
 const CACHE = `talaride-${VERSION}`
+const NAV_TIMEOUT_MS = 3000
 // Every static app route. Pages use no dynamic segments (search params instead), so each later task
 // that adds a page MUST append its route here, or it won't be available offline.
 const ROUTES = ['/', '/sign-in', '/settings', '/conflicts', '/vehicles', '/vehicles/new', '/vehicles/edit', '/mileage', '/service/new', '/service/detail', '/history', '/parts', '/parts/detail', '/schedule', '/shops', '/shops/new', '/shops/detail', '/nearby']
@@ -38,16 +39,17 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return
 
   if (req.mode === 'navigate') {
-    e.respondWith(
-      caches.open(CACHE).then(async (c) => {
-        try {
-          return await cachePage(c, req)
-        } catch {
-          return (await c.match(req, { ignoreSearch: true })) ||
-            new Response(OFFLINE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } })
-        }
-      }),
-    )
+    // Network first, but on a weak signal don't hang: after NAV_TIMEOUT_MS serve the cached page.
+    // The network fetch keeps running in the background and refreshes the cache for next time.
+    const net = caches.open(CACHE).then((c) => cachePage(c, req))
+    e.waitUntil(net.catch(() => {}))
+    e.respondWith((async () => {
+      const timeout = new Promise((r) => setTimeout(() => r(null), NAV_TIMEOUT_MS))
+      const res = await Promise.race([net, timeout]).catch(() => null)
+      if (res) return res
+      return (await caches.match(req, { cacheName: CACHE, ignoreSearch: true })) ||
+        new Response(OFFLINE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } })
+    })())
   } else if (url.pathname.startsWith('/_next/static/')) {
     e.respondWith(
       caches.open(CACHE).then(async (c) => {
