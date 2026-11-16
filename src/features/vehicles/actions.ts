@@ -2,19 +2,26 @@ import { DEFAULT_PART_TYPES, type TemplateRule, type Powertrain } from '@/lib/do
 import { toKm, type Unit } from '@/lib/domain/units'
 import { todayIn } from '@/lib/domain/dates'
 import type { OdometerReading, PartType, ServiceRule, Vehicle } from '@/lib/domain/types'
+import { stableId } from '@/lib/local/ids'
 import { saveRow, type TalaDb } from '@/lib/local/repo'
 import { requestSync } from '@/lib/sync/engine'
 
 export const DEFAULT_TZ = 'Asia/Manila'
 
 /** Lower-cased name -> id. Reuses live local rows case-insensitively (the server rejects duplicates), creates missing defaults. */
-export const ensurePartTypes = async (db: TalaDb, ownerId: string): Promise<Map<string, string>> => {
+export const defaultIds = async (ownerId: string): Promise<Map<string, string>> =>
+  new Map(await Promise.all(DEFAULT_PART_TYPES.map(async (n) => [n.toLowerCase(), await stableId(ownerId, n.toLowerCase())] as const)))
+
+/** `ids` must be computed before any transaction: Web Crypto is not a Dexie promise and would close it early. */
+export const ensurePartTypes = async (db: TalaDb, ownerId: string, ids?: Map<string, string>): Promise<Map<string, string>> => {
+  ids ??= await defaultIds(ownerId)
   const live: PartType[] = (await db.table('part_types').toArray()).filter((p) => !p.deletedAt)
   const map = new Map(live.map((p) => [p.name.trim().toLowerCase(), p.id]))
   for (const name of DEFAULT_PART_TYPES) {
     const key = name.toLowerCase()
     if (map.has(key)) continue
-    map.set(key, (await saveRow<PartType>(db, 'part_types', { name }, ownerId)).id)
+    // Deterministic id: devices seeding defaults offline produce identical rows (server conflict is then a no-op).
+    map.set(key, (await saveRow<PartType>(db, 'part_types', { id: ids.get(key)!, name, deletedAt: null }, ownerId)).id)
   }
   return map
 }
@@ -27,7 +34,9 @@ export type VehicleInput = {
 }
 
 export const createVehicleWithSchedule = async (db: TalaDb, ownerId: string, input: VehicleInput): Promise<string> => {
-  const partTypes = await ensurePartTypes(db, ownerId)
+  const ids = await defaultIds(ownerId)
+  const id = await db.transaction('rw', [db.table('vehicles'), db.table('odometer_readings'), db.table('part_types'), db.table('service_rules'), db.outbox], async () => {
+  const partTypes = await ensurePartTypes(db, ownerId, ids)
   const v = await saveRow<Vehicle>(db, 'vehicles', {
     nickname: input.nickname, brand: input.brand, model: input.model, year: input.year,
     variant: input.variant ?? '', powertrain: input.powertrain, plate: input.plate ?? '', vin: input.vin ?? '', unit: input.unit,
@@ -45,8 +54,10 @@ export const createVehicleWithSchedule = async (db: TalaDb, ownerId: string, inp
       active: true,
     }, ownerId)
   }
-  requestSync()
   return v.id
+  })
+  requestSync()
+  return id
 }
 
 export const logMileage = async (

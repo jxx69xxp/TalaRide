@@ -42,6 +42,13 @@ const park = (db: TalaDb, e: OutboxEntry, theirs: object | null, error?: string)
     return true
   })
 
+const SERVER_FIELDS = new Set(['id', 'ownerId', 'version', 'createdAt', 'updatedAt', 'lastOpId'])
+/** Equal on every non-server field (undefined and null count as the same). */
+const sameContent = (mine: Record<string, any>, theirs: Record<string, any>) =>
+  [...new Set([...Object.keys(mine), ...Object.keys(theirs)])]
+    .filter((k) => !SERVER_FIELDS.has(k) && !k.startsWith('_'))
+    .every((k) => JSON.stringify(mine[k] ?? null) === JSON.stringify(theirs[k] ?? null))
+
 /** `stopped` is checked before each entry so a torn-down engine stops touching the db. */
 export const pushOutbox = async (db: TalaDb, apply: ApplyFn, stopped: () => boolean = () => false) => {
   let pushed = 0, conflicts = 0, failed = 0
@@ -61,11 +68,12 @@ export const pushOutbox = async (db: TalaDb, apply: ApplyFn, stopped: () => bool
       failed++
       break
     }
-    if (res.status === 'conflict') {
+    if (res.status === 'conflict' && !sameContent(row, toCamel(res.server_row))) {
       if (await park(db, e, toCamel(res.server_row))) conflicts++
       continue
     }
-    const server = toCamel(res.row)
+    // An identical-content conflict (e.g. two devices seeded the same default) counts as applied.
+    const server = toCamel(res.status === 'conflict' ? res.server_row : res.row)
     const done = await db.transaction('rw', [db.table(e.table), db.outbox], async () => {
       if (!(await db.outbox.get(e.seq!))) return false // another run already handled it
       await db.outbox.delete(e.seq!)

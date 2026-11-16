@@ -42,6 +42,18 @@ describe('isRejection', () => {
   })
 })
 
+describe('pushOutbox identical conflict', () => {
+  it('same content as server: no conflict row, local row takes server version', async () => {
+    const v = await saveRow<any>(db, 'part_types', { name: 'Tires' }, 'u1')
+    const apply: ApplyFn = async (_t, row: any) => ({ status: 'conflict', server_row: serverRow(row.id, 3, { name: 'Tires', deleted_at: null }) })
+    const r = await pushOutbox(db, apply)
+    expect(r).toEqual({ pushed: 1, conflicts: 0, failed: 0 })
+    expect(await db.conflicts.count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+    expect(((await db.table('part_types').get(v.id)) as any).version).toBe(3)
+  })
+})
+
 describe('pushOutbox', () => {
   it('entry already handled by another run between apply and write: local row not overwritten', async () => {
     const v = await saveRow<any>(db, 'vehicles', { nickname: 'A' }, 'u1')

@@ -52,6 +52,16 @@ describe('createVehicleWithSchedule', () => {
   })
 })
 
+describe('createVehicleWithSchedule atomicity', () => {
+  it('a failing rule write leaves no vehicle, rules, or outbox entries', async () => {
+    const bad = { ...all('gas')[1] }
+    Object.defineProperty(bad, 'intervalMonths', { get() { throw new Error('boom') } })
+    await expect(createVehicleWithSchedule(db, 'u1', { ...base, rules: [all('gas')[0], bad] })).rejects.toThrow('boom')
+    for (const t of ['vehicles', 'service_rules', 'odometer_readings', 'part_types']) expect(await db.table(t).count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
 describe('logMileage', () => {
   it('lower without confirm -> needsConfirm, nothing written', async () => {
     const id = await createVehicleWithSchedule(db, 'u1', { ...base, rules: [] })
@@ -74,6 +84,11 @@ describe('ensurePartTypes', () => {
     const b = await ensurePartTypes(db, 'u1')
     expect(await db.table('part_types').count()).toBe(count)
     expect(b).toEqual(a)
+  })
+  it('default ids are deterministic per owner and name', async () => {
+    const a = await ensurePartTypes(db, 'u1')
+    await db.table('part_types').clear()
+    expect(await ensurePartTypes(db, 'u1')).toEqual(a)
   })
   it('reuses existing names case-insensitively', async () => {
     await db.table('part_types').put({ id: 'x1', name: 'engine OIL & filter', ownerId: 'u1', deletedAt: null })

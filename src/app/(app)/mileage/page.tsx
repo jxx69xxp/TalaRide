@@ -20,6 +20,7 @@ export default function Mileage() {
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const id = vid || vehicles?.[0]?.id || ''
   const v = vehicles?.find((x) => x.id === id)
@@ -30,13 +31,21 @@ export default function Mileage() {
 
   const submit = async (confirmLower: boolean) => {
     if (!/^\d+$/.test(value)) return setError('Enter a whole number, 0 or more')
+    if (busy) return
     setError(null)
-    const res = await logMileage(db, user.id, v.id, date || today, Number(value), confirmLower)
-    if (res.needsConfirm) {
-      const high = Math.max(...(await readingsFor(db, v.id)).filter((r) => !r.deleted && !r.flaggedLower).map((r) => r.valueKm))
-      return setConfirm(formatDistance(high, v.unit))
+    setBusy(true)
+    try {
+      const res = await logMileage(db, user.id, v.id, date || today, Number(value), confirmLower)
+      if (res.needsConfirm) {
+        const high = Math.max(...(await readingsFor(db, v.id)).filter((r) => !r.deleted && !r.flaggedLower).map((r) => r.valueKm))
+        return setConfirm(formatDistance(high, v.unit))
+      }
+      setConfirm(null); setValue(''); setDone(true)
+    } catch (err) {
+      setError(`Could not save: ${(err as Error).message}`)
+    } finally {
+      setBusy(false)
     }
-    setConfirm(null); setValue(''); setDone(true)
   }
 
   return (
@@ -52,12 +61,12 @@ export default function Mileage() {
           <p>This reading is lower than the last one ({confirm}). Save it anyway?</p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button onClick={() => void submit(true)}>Save anyway</Button>
+            <Button disabled={busy} onClick={() => void submit(true)}>Save anyway</Button>
           </div>
         </div>
       )}
       {done && <p role="status" className="text-sm text-muted">Saved.</p>}
-      <Button type="submit">Save reading</Button>
+      <Button type="submit" disabled={busy}>Save reading</Button>
     </form>
   )
 }
