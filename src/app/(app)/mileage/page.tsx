@@ -58,14 +58,14 @@ export default function Mileage() {
 
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setDone(false); void submit(false) }} noValidate>
-      <h1 className="text-xl font-semibold">Log mileage</h1>
+      <h1 className="font-display text-2xl font-bold tracking-tight">Log mileage</h1>
       <Select label="Vehicle" value={id} onChange={(e) => { setVid(e.target.value); setConfirm(null); setDone(false) }}>
         {vehicles.map((x) => <option key={x.id} value={x.id}>{x.nickname}</option>)}
       </Select>
       <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       <Field label={`Odometer (${v.unit})`} inputMode="numeric" value={value} onChange={(e) => { setValue(e.target.value); setConfirm(null) }} error={error} />
       {confirm && (
-        <div role="alertdialog" aria-label="Confirm lower reading" className="flex flex-col gap-2 rounded-card border border-danger bg-surface p-3">
+        <div role="alertdialog" aria-label="Confirm lower reading" className="flex flex-col gap-2 rounded-xl border border-danger-border bg-danger-bg p-3">
           <p>This reading is lower than the last one ({confirm}). Save it anyway?</p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
@@ -76,13 +76,13 @@ export default function Mileage() {
       {done && <p role="status" className="text-sm text-muted">Saved.</p>}
       <Button type="submit" disabled={busy}>Save reading</Button>
 
-      <h2 className="mt-4 font-semibold">Recent readings</h2>
+      <h2 className="mt-4 font-display text-lg font-bold">Recent readings</h2>
       {recent.length === 0 && <p className="text-sm text-muted">No readings yet.</p>}
       {recent.map((r) => (
         <Card key={r.id} className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <p>{r.readOn} · <span className="font-medium">{formatDistance(r.valueKm, v.unit)}</span>{r.source === 'service' ? <span className="text-sm text-muted"> · service</span> : null}</p>
-            {r.flaggedLower && <span className="rounded-card border border-danger px-2 text-sm text-danger">Flagged lower</span>}
+            {r.flaggedLower && <span className="rounded-full border border-danger-border bg-danger-bg px-2 font-mono text-xs font-semibold text-danger">Flagged lower</span>}
           </div>
           <div className="flex gap-2">
             {r.flaggedLower && <Button variant="secondary" onClick={() => void markReadingCorrect(db, user.id, r.id)}>Mark as correct</Button>}

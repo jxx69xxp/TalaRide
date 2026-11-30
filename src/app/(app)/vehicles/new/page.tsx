@@ -9,7 +9,8 @@ import { templateFor, type Powertrain } from '@/lib/domain/templates'
 import { fromKm, toKm, type Unit } from '@/lib/domain/units'
 import { isIntIn, MAX_INTERVAL_DISTANCE, MAX_MONTHS, MAX_ODOMETER } from '@/lib/domain/limits'
 import { createVehicleWithSchedule, type RuleInput } from '@/features/vehicles/actions'
-import { Select, useToday, validateIdentity } from '@/features/vehicles/shared'
+import { BODY_TYPES, Chips, POWERTRAINS, Select, useToday, validateIdentity } from '@/features/vehicles/shared'
+import type { BodyType } from '@/lib/domain/types'
 
 type Row = RuleInput & { last: boolean; date: string; odo: string; months: string; dist: string }
 type RowErr = { months?: string; dist?: string; rule?: string; odo?: string }
@@ -20,7 +21,7 @@ export default function NewVehicle() {
   const router = useRouter()
   const today = useToday()
   const [step, setStep] = useState(1)
-  const [f, setF] = useState({ nickname: '', brand: '', model: '', year: '', variant: '', plate: '', vin: '', powertrain: 'gas' as Powertrain, unit: 'km' as Unit, odo: '0' })
+  const [f, setF] = useState({ nickname: '', brand: '', model: '', year: '', variant: '', plate: '', vin: '', powertrain: 'gas' as Powertrain, bodyType: 'car' as BodyType, unit: 'km' as Unit, odo: '0' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [rows, setRows] = useState<Row[]>([])
   const [busy, setBusy] = useState(false)
@@ -33,7 +34,7 @@ export default function NewVehicle() {
     if (!isIntIn(f.odo, 0, MAX_ODOMETER)) e.odo = 'Enter a whole number from 0 to 2,000,000'
     setErrors(e)
     if (Object.keys(e).length) return
-    setRows(templateFor(f.powertrain).map((r) => ({
+    setRows(templateFor(f.powertrain, f.bodyType).map((r) => ({
       ...r, include: !r.optional, last: false, date: today, odo: f.odo,
       months: r.intervalMonths?.toString() ?? '', dist: r.intervalDistanceKm == null ? '' : String(fromKm(r.intervalDistanceKm, f.unit)),
     })))
@@ -60,7 +61,7 @@ export default function NewVehicle() {
     try {
       await createVehicleWithSchedule(db, user.id, {
         nickname: f.nickname.trim(), brand: f.brand.trim(), model: f.model.trim(), year: Number(f.year),
-        variant: f.variant.trim(), powertrain: f.powertrain, plate: f.plate.trim(), vin: f.vin.trim(), unit: f.unit,
+        variant: f.variant.trim(), powertrain: f.powertrain, bodyType: f.bodyType, plate: f.plate.trim(), vin: f.vin.trim(), unit: f.unit,
         startOdometer: Number(f.odo), today,
         rules: rows.map((r) => ({
           partType: r.partType, name: r.name, kind: r.kind, optional: r.optional, include: r.include,
@@ -80,7 +81,10 @@ export default function NewVehicle() {
   if (step === 1)
     return (
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); next() }} noValidate>
-        <h1 className="text-xl font-semibold">Add vehicle</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight">Add New Vehicle</h1>
+        <p className="-mt-2 text-sm text-muted">Pick the type and fuel, then the basics. You review the starting schedule next.</p>
+        <Chips label="1. Vehicle type" value={f.bodyType} options={BODY_TYPES} onChange={(bodyType) => setF({ ...f, bodyType })} />
+        <Chips label="Powertrain & fuel" value={f.powertrain} options={POWERTRAINS} cols={5} onChange={(powertrain) => setF({ ...f, powertrain })} />
         <Field label="Nickname" value={f.nickname} onChange={set('nickname')} error={errors.nickname} />
         <Field label="Brand" value={f.brand} onChange={set('brand')} error={errors.brand} />
         <Field label="Model" value={f.model} onChange={set('model')} error={errors.model} />
@@ -88,10 +92,6 @@ export default function NewVehicle() {
         <Field label="Variant (optional)" value={f.variant} onChange={set('variant')} />
         <Field label="Plate (optional)" value={f.plate} onChange={set('plate')} />
         <Field label="VIN (optional)" value={f.vin} onChange={set('vin')} />
-        <Select label="Powertrain" value={f.powertrain} onChange={set('powertrain')}>
-          <option value="gas">Gasoline</option><option value="diesel">Diesel</option>
-          <option value="hybrid">Hybrid</option><option value="phev">Plug-in hybrid</option><option value="ev">Electric</option>
-        </Select>
         <Select label="Distance unit" value={f.unit} onChange={set('unit')}>
           <option value="km">Kilometres</option><option value="mi">Miles</option>
         </Select>
@@ -102,7 +102,7 @@ export default function NewVehicle() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="text-xl font-semibold">Review schedule</h1>
+      <h1 className="font-display text-2xl font-bold tracking-tight">Review schedule</h1>
       <p className="text-sm text-muted">Starting point — match your owner&apos;s manual</p>
       {rows.map((r, i) => (
         <Card key={r.name} className="flex flex-col gap-2">

@@ -32,9 +32,10 @@ export const deviceLabel = (ua: string): string => {
 export const safeNotificationUrl = (u: unknown): string =>
   typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') ? u : '/'
 
+/** This device's push subscription, or null. Uses getRegistration, not .ready, which never settles without a service worker. */
 export const currentPushSubscription = async (): Promise<PushSubscription | null> => {
-  const reg = await navigator.serviceWorker.ready
-  return reg.pushManager.getSubscription()
+  const reg = await navigator.serviceWorker?.getRegistration()
+  return (await reg?.pushManager?.getSubscription()) ?? null
 }
 
 /** Call from a click only (iOS requires a user gesture for the permission prompt). */

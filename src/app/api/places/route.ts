@@ -1,7 +1,7 @@
 import { getUserFromRequest } from '@/lib/supabase/server'
 import { mapPlaces } from '@/lib/places/map'
 
-const MASK = 'places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.regularOpeningHours,places.rating'
+const MASK = 'places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.regularOpeningHours,places.rating,places.userRatingCount,places.currentOpeningHours.openNow,places.photos'
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 const coord = (v: string | null, max: number): number | null | undefined => {
   if (v == null || v === '') return undefined

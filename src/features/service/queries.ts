@@ -118,3 +118,35 @@ export const snoozeRule = async (db: TalaDb, ownerId: string, ruleId: string, un
   await saveRow<ServiceRule>(db, 'service_rules', { id: ruleId, snoozedUntil: until }, ownerId)
   requestSync()
 }
+
+export type PartCategory = 'brakes' | 'fluids' | 'electrical' | 'tires' | 'other'
+export const PART_CATEGORIES: [PartCategory, string][] = [
+  ['brakes', 'Brakes'], ['fluids', 'Fluids & Filters'], ['electrical', 'Electrical'], ['tires', 'Tires'], ['other', 'Other'],
+]
+const CATEGORY_OF: Record<string, PartCategory> = {
+  'brake pads': 'brakes', 'brake fluid': 'brakes',
+  'engine oil & filter': 'fluids', 'air filter': 'fluids', 'cabin filter': 'fluids', coolant: 'fluids', 'fuel filter': 'fluids',
+  'transmission fluid': 'fluids', 'hybrid system coolant': 'fluids',
+  '12v battery': 'electrical', 'spark plugs': 'electrical', 'hv battery': 'electrical', bulbs: 'electrical',
+  tires: 'tires', 'tire rotation': 'tires',
+}
+/** Category of a part type by its (default) name; anything else, including owner-made types, is Other. */
+export const categoryOfPart = (name: string): PartCategory => CATEGORY_OF[name.trim().toLowerCase()] ?? 'other'
+
+export type PartReplacement = { event: ServiceEvent; item: ServiceItem; shopName: string | null }
+export type PartHistory = { partTypeId: string; name: string; category: PartCategory; entries: PartReplacement[] }
+
+/** Every live item of a vehicle grouped by part type, newest first within each part; parts sorted by name. */
+export const partHistories = async (db: TalaDb, vehicleId: string): Promise<PartHistory[]> => {
+  const names = new Map(((await db.table('part_types').toArray()) as PartType[]).map((p) => [p.id, p.name]))
+  const rows = await historyFor(db, { vehicleId, limit: Infinity })
+  const by = new Map<string, PartReplacement[]>()
+  for (const { event, items, shopName } of rows) {
+    for (const item of items) by.set(item.partTypeId, [...(by.get(item.partTypeId) ?? []), { event, item, shopName }])
+  }
+  return [...by].map(([partTypeId, entries]) => {
+    const name = names.get(partTypeId) ?? 'Unknown part'
+    entries.sort((a, b) => b.event.date.localeCompare(a.event.date) || b.event.odometerKm - a.event.odometerKm)
+    return { partTypeId, name, category: categoryOfPart(name), entries }
+  }).sort((a, b) => a.name.localeCompare(b.name))
+}

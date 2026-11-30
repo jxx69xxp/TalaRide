@@ -25,6 +25,19 @@ describe('templateFor', () => {
     for (const p of ['gas', 'diesel', 'hybrid', 'phev', 'ev'] as Powertrain[])
       expect(templateFor(p).every((t) => DEFAULT_PART_TYPES.includes(t.partType))).toBe(true)
   })
+  it('motorcycle: chain, no car-only items, defaults resolve; EV bike has no oil', () => {
+    const m = templateFor('gas', 'motorcycle')
+    expect(m.some((t) => t.partType === 'Drive chain')).toBe(true)
+    expect(m.some((t) => ['Cabin filter', 'Tire rotation', 'Timing belt', 'Transmission fluid'].includes(t.partType))).toBe(false)
+    expect(m.find((t) => t.partType === 'CVT belt & rollers')!.optional).toBe(true)
+    for (const p of ['gas', 'ev'] as Powertrain[])
+      expect(templateFor(p, 'motorcycle').every((t) => DEFAULT_PART_TYPES.includes(t.partType))).toBe(true)
+    expect(templateFor('ev', 'motorcycle').some((t) => /oil|chain|spark/i.test(t.name))).toBe(false)
+  })
+  it('body type car/suv/pickup/null keeps the car schedule', () => {
+    expect(templateFor('gas', 'pickup')).toEqual(templateFor('gas'))
+    expect(templateFor('gas', null)).toEqual(templateFor('gas'))
+  })
   it('returns fresh objects each call', () => {
     const before = templateFor('gas')[0].name
     templateFor('gas')[0].name = 'mutated'

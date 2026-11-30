@@ -1,4 +1,5 @@
 import { DEFAULT_PART_TYPES, type TemplateRule, type Powertrain } from '@/lib/domain/templates'
+import type { BodyType } from '@/lib/domain/types'
 import { resolveOdometer, toKm, type Unit } from '@/lib/domain/units'
 import { todayIn } from '@/lib/domain/dates'
 import type { OdometerReading, PartType, ServiceRule, Vehicle } from '@/lib/domain/types'
@@ -29,7 +30,7 @@ export const ensurePartTypes = async (db: TalaDb, ownerId: string, ids?: Map<str
 export type RuleInput = TemplateRule & { include: boolean; baselineOn?: string; baselineOdometer?: number }
 export type VehicleInput = {
   nickname: string; brand: string; model: string; year: number; variant?: string
-  powertrain: Powertrain; plate?: string; vin?: string; unit: Unit
+  powertrain: Powertrain; bodyType?: BodyType | null; plate?: string; vin?: string; unit: Unit
   startOdometer: number; rules: RuleInput[]; today?: string
 }
 
@@ -39,7 +40,7 @@ export const createVehicleWithSchedule = async (db: TalaDb, ownerId: string, inp
   const partTypes = await ensurePartTypes(db, ownerId, ids)
   const v = await saveRow<Vehicle>(db, 'vehicles', {
     nickname: input.nickname, brand: input.brand, model: input.model, year: input.year,
-    variant: input.variant ?? '', powertrain: input.powertrain, plate: input.plate ?? '', vin: input.vin ?? '', unit: input.unit,
+    variant: input.variant ?? '', powertrain: input.powertrain, bodyType: input.bodyType ?? null, plate: input.plate ?? '', vin: input.vin ?? '', unit: input.unit,
   }, ownerId)
   await saveRow<OdometerReading>(db, 'odometer_readings', {
     vehicleId: v.id, readOn: input.today ?? todayIn(DEFAULT_TZ), valueKm: toKm(input.startOdometer, input.unit),

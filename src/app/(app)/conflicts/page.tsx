@@ -33,7 +33,7 @@ export default function Conflicts() {
   if (list && list.length === 0) return <EmptyState title="No conflicts">Everything is in sync.</EmptyState>
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">Conflicts</h1>
+      <h1 className="font-display text-2xl font-bold tracking-tight">Conflicts</h1>
       {list?.map((c: any) => {
         const resolve = (pick: 'mine' | 'theirs') => void resolveConflict(db, c.table as SyncedTable, c.id, pick, ownerId)
         return (

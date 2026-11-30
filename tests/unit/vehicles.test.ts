@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, type TalaDb } from '@/lib/local/repo'
-import { templateFor } from '@/lib/domain/templates'
+import { DEFAULT_PART_TYPES, templateFor } from '@/lib/domain/templates'
 import { ensurePartTypes, createVehicleWithSchedule, logMileage } from '@/features/vehicles/actions'
 
 let db: TalaDb
@@ -94,6 +94,6 @@ describe('ensurePartTypes', () => {
     await db.table('part_types').put({ id: 'x1', name: 'engine OIL & filter', ownerId: 'u1', deletedAt: null })
     const m = await ensurePartTypes(db, 'u1')
     expect(m.get('engine oil & filter')).toBe('x1')
-    expect(await db.table('part_types').count()).toBe(17)
+    expect(await db.table('part_types').count()).toBe(DEFAULT_PART_TYPES.length)
   })
 })

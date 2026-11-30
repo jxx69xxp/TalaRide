@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { Icon } from '@/components/ui/Icon'
 
 /** Warns when local storage (receipt photos live here until uploaded) is more than 80% full. */
 export function StorageBanner() {
@@ -13,5 +14,10 @@ export function StorageBanner() {
     })()
   }, [])
   if (!full) return null
-  return <p role="alert" className="rounded-card bg-warn-bg p-3 text-sm text-warn">Phone storage is almost full. Connect to the internet so photos can upload and free up space.</p>
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-2xl border border-accent-border bg-warn-bg p-3 text-sm text-warn">
+      <Icon name="warning" className="mt-0.5 size-4" />
+      Phone storage is almost full. Connect to the internet so photos can upload and free up space.
+    </p>
+  )
 }

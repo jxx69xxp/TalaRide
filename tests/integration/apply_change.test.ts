@@ -118,4 +118,22 @@ describe('apply_change', () => {
     expect(r.data.row.email).toBe(before)
     expect(r.data.row.lead_days).toBe(3)
   })
+
+  it('pre_trip_checks and vehicle body_type go through apply_change; other owners cannot read or write them', async () => {
+    const vid = randomUUID()
+    const v = await call(A, 'vehicles', { id: vid, nickname: 'Bike', powertrain: 'gas', body_type: 'motorcycle' }, 0, randomUUID())
+    expect(v.data.row.body_type).toBe('motorcycle')
+    const id = randomUUID()
+    const row = { id, vehicle_id: vid, checked_on: '2026-11-16', items: { battery: true, oil: false }, notes: 'ok' }
+    const r = await call(A, 'pre_trip_checks', row, 0, randomUUID())
+    expect(r.error).toBeNull()
+    expect(r.data.row).toMatchObject({ owner_id: A.id, version: 1, items: { battery: true, oil: false } })
+    // B: not visible, cannot update through apply_change, cannot insert directly
+    expect((await B.client.from('pre_trip_checks').select('id').eq('id', id)).data).toEqual([])
+    expect((await call(B, 'pre_trip_checks', { ...row, notes: 'x' }, 1, randomUUID())).error).not.toBeNull()
+    const direct = await A.client.from('pre_trip_checks').insert({ ...row, id: randomUUID(), owner_id: A.id })
+    expect(direct.error).not.toBeNull()
+    // items must be an object
+    expect((await call(A, 'pre_trip_checks', { ...row, id: randomUUID(), items: [] }, 0, randomUUID())).error).not.toBeNull()
+  })
 })

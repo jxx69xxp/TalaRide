@@ -6,6 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Icon } from '@/components/ui/Icon'
 import { useUserDb } from '@/components/UserDbProvider'
 import type { Shop } from '@/lib/domain/types'
 import { directionsUrl, safeExternalUrl, telHref } from '@/lib/places/map'
@@ -13,7 +14,7 @@ import { historyFor } from '@/features/service/queries'
 import { deleteShop } from '@/features/shops/actions'
 
 const php = (n: number) => n.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })
-const action = 'flex min-h-tap items-center justify-center rounded-card border border-border bg-surface px-4 font-medium text-primary'
+const action = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-surface-high px-4 text-sm font-semibold'
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
 
 function Detail() {
@@ -42,21 +43,31 @@ function Detail() {
   }
   return (
     <div className="flex flex-col gap-3">
-      <Link href="/shops" className="flex min-h-tap items-center text-primary">Back to shops</Link>
-      <h1 className="text-xl font-semibold">{shop.name}</h1>
-      {shop.address && <p className="text-muted">{shop.address}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        {shop.phone && <a className={action} href={telHref(shop.phone)}>Call</a>}
-        {messenger && <a className={action} href={messenger} {...ext}>Messenger</a>}
-        {shop.lat != null && shop.lng != null && <a className={action} href={directionsUrl(shop.lat, shop.lng)} {...ext}>Directions</a>}
-      </div>
+      <Link href="/shops" className="flex min-h-tap items-center gap-1 font-semibold text-primary"><Icon name="arrow_back" className="size-5" />Back to shops</Link>
+      <Card className="flex flex-col gap-3">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-accent-border bg-accent-bg text-primary"><Icon name="store" className="size-[22px]" /></span>
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold leading-tight">{shop.name}</h1>
+            {shop.address && <p className="mt-0.5 flex items-start gap-1 text-sm text-muted"><Icon name="location" className="mt-0.5 size-4 shrink-0" />{shop.address}</p>}
+            <p className="mt-1 font-mono text-[11px] font-semibold uppercase text-muted">{rows.length} service{rows.length === 1 ? '' : 's'} logged</p>
+          </div>
+        </div>
+        {(shop.phone || messenger || (shop.lat != null && shop.lng != null)) && (
+          <div className="grid grid-cols-3 gap-1.5">
+            {shop.phone && <a className={action} href={telHref(shop.phone)}><Icon name="call" className="size-4 text-primary" />Call</a>}
+            {messenger && <a className={action} href={messenger} {...ext}><Icon name="chat" className="size-4 text-ok" />Chat</a>}
+            {shop.lat != null && shop.lng != null && <a className={`${action} bg-primary text-primary-text`} href={directionsUrl(shop.lat, shop.lng)} {...ext}><Icon name="directions" className="size-4" />Route</a>}
+          </div>
+        )}
+      </Card>
       {shop.messengerUrl && !messenger && <p className="text-sm text-muted">Messenger: {shop.messengerUrl}</p>}
       {shop.notes && <Card><p className="whitespace-pre-wrap">{shop.notes}</p></Card>}
-      <h2 className="font-semibold">Service history</h2>
+      <h2 className="font-display text-lg font-bold">Service History</h2>
       {rows.length === 0 && <EmptyState title="No services here yet">Pick this shop when you log a service.</EmptyState>}
       {rows.map(({ event: e, items }) => (
         <Card key={e.id} className="flex flex-col gap-1">
-          <p className="font-medium">{e.date} · {php(e.total)}</p>
+          <p className="flex items-center justify-between gap-2"><span className="font-mono text-sm">{e.date}</span><span className="font-mono font-bold">{php(e.total)}</span></p>
           <p className="text-sm text-muted">{items.map((i) => i.description).filter(Boolean).join(', ') || e.category}</p>
         </Card>
       ))}

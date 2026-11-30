@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, saveRow, type TalaDb } from '@/lib/local/repo'
 import { createVehicleWithSchedule } from '@/features/vehicles/actions'
-import { addRule, clearSnooze, parseInterval, partTypesForRules, saveBaseline, saveInterval, setRuleActive } from '@/features/service/schedule'
+import { addCustomRule, addRule, clearSnooze, lastLogs, nextTarget, parseInterval, partTypesForRules, saveBaseline, saveInterval, setRuleActive } from '@/features/service/schedule'
 import { snoozeRule } from '@/features/service/queries'
-import type { PartType, ServiceRule } from '@/lib/domain/types'
+import type { PartType, ServiceEvent, ServiceItem, ServiceRule, Shop } from '@/lib/domain/types'
+import type { RuleDue } from '@/features/service/queries'
+import type { DueResult } from '@/lib/domain/due'
 import { DEFAULT_PART_TYPES } from '@/lib/domain/templates'
 
 let db: TalaDb
@@ -126,7 +128,61 @@ describe('partTypesForRules', () => {
     for (const n of ['Engine oil & filter', 'Spark plugs', 'Timing belt', 'Fuel filter', 'Air filter', 'Transmission fluid']) expect(names).not.toContain(n)
     expect(names).toContain('Cabin filter')
   })
-  it('gas keeps everything', () => {
-    expect(partTypesForRules(all, 'gas')).toHaveLength(all.length)
+  it('cars hide bike-only parts; motorcycles hide car-only parts', () => {
+    const car = partTypesForRules(all, 'gas').map((p) => p.name)
+    expect(car).not.toContain('Drive chain')
+    expect(car).toContain('Cabin filter')
+    const bike = partTypesForRules(all, 'gas', 'motorcycle').map((p) => p.name)
+    expect(bike).toContain('Drive chain')
+    expect(bike).not.toContain('Cabin filter')
+    expect(partTypesForRules(all, 'ev', 'motorcycle').map((p) => p.name)).not.toContain('CVT belt & rollers')
+  })
+})
+
+describe('addCustomRule', () => {
+  it('reuses a part type of the same name, else creates one; stores interval and baseline in km', async () => {
+    await saveRow<PartType>(db, 'part_types', { id: 'pt-diff', name: 'Differential fluid flush', deletedAt: null }, U)
+    const a = await addCustomRule(db, U, vid, 'mi', { title: ' differential FLUID flush ', kind: 'replace', months: 24, distance: 1000, baselineOn: '2026-01-01', baselineOdometer: 100 })
+    expect(a).toMatchObject({ partTypeId: 'pt-diff', name: 'differential FLUID flush', intervalMonths: 24, intervalDistanceKm: 1609, baselineOn: '2026-01-01', baselineOdometerKm: 161 })
+    const b = await addCustomRule(db, U, vid, 'km', { title: 'Chain lube', kind: 'inspect', months: null, distance: 500, baselineOn: null, baselineOdometer: null })
+    expect(((await db.table('part_types').get(b.partTypeId)) as PartType).name).toBe('Chain lube')
+    await expect(addCustomRule(db, U, vid, 'km', { title: '  ', kind: 'replace', months: 1, distance: null, baselineOn: null, baselineOdometer: null })).rejects.toThrow()
+  })
+})
+
+describe('lastLogs', () => {
+  it('latest live event per rule, with shop name; deleted items and events ignored', async () => {
+    const r = await rule()
+    await saveRow<Shop>(db, 'shops', { id: 's1', name: 'Motech' } as Shop, U)
+    const ev = (id: string, date: string, km: number, extra: Partial<ServiceEvent> = {}) =>
+      saveRow<ServiceEvent>(db, 'service_events', { id, vehicleId: vid, date, odometerKm: km, category: 'maintenance', laborCost: 0, partsCost: 0, total: 0, notes: '', ...extra }, U)
+    const item = (id: string, eventId: string, extra: Partial<ServiceItem> = {}) =>
+      saveRow<ServiceItem>(db, 'service_items', { id, eventId, ruleId: r.id, partTypeId: 'pt', ...extra } as ServiceItem, U)
+    await ev('e1', '2026-01-01', 1000); await item('i1', 'e1')
+    await ev('e2', '2026-05-01', 5000, { shopId: 's1' }); await item('i2', 'e2')
+    await ev('e3', '2026-09-01', 9000, { deletedAt: '2026-09-02' }); await item('i3', 'e3')
+    await ev('e4', '2026-10-01', 9500); await item('i4', 'e4', { deletedAt: '2026-10-02' })
+    expect((await lastLogs(db, [r.id])).get(r.id)).toEqual({ date: '2026-05-01', odometerKm: 5000, shopName: 'Motech' })
+  })
+})
+
+describe('nextTarget', () => {
+  const due = (o: Partial<DueResult>): DueResult => ({ status: 'ok', lastDoneOn: '2026-01-01', lastDoneOdometerKm: null, nextDueDate: null, nextDueOdometerKm: null, estimatedOdometerKm: null, odometerProjected: false, ...o })
+  const d = (name: string, o: Partial<DueResult>): RuleDue => ({ rule: { id: name, name } as ServiceRule, due: due(o) })
+  it('picks the nearest distance target among live rules and measures progress from the last service', () => {
+    const t = nextTarget([
+      d('far', { lastDoneOdometerKm: 0, nextDueOdometerKm: 40000 }),
+      d('near', { lastDoneOdometerKm: 35000, nextDueOdometerKm: 45000 }),
+      d('off', { status: 'inactive', lastDoneOdometerKm: 0, nextDueOdometerKm: 100 }),
+      d('setup', { status: 'needs_setup', lastDoneOdometerKm: 0, nextDueOdometerKm: 200 }),
+      d('date-only', { nextDueDate: '2026-12-01' }),
+    ], 42500)
+    expect(t).toMatchObject({ rule: { id: 'far' }, prevKm: 0, nextKm: 40000, pct: 100 })
+  })
+  it('clamps progress and handles no odometer', () => {
+    expect(nextTarget([d('a', { lastDoneOdometerKm: 1000, nextDueOdometerKm: 2000 })], 2500)?.pct).toBe(100)
+    expect(nextTarget([d('a', { lastDoneOdometerKm: 1000, nextDueOdometerKm: 2000 })], 1250)?.pct).toBe(25)
+    expect(nextTarget([d('a', { lastDoneOdometerKm: 1000, nextDueOdometerKm: 2000 })], null)?.pct).toBeNull()
+    expect(nextTarget([], 10)).toBeNull()
   })
 })

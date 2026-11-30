@@ -20,7 +20,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-const MASK = 'places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.regularOpeningHours,places.rating'
+const MASK = 'places.id,places.displayName,places.formattedAddress,places.location,places.nationalPhoneNumber,places.regularOpeningHours,places.rating,places.userRatingCount,places.currentOpeningHours.openNow,places.photos'
 
 describe('GET /api/places', () => {
   it('401 without a user, no Google call', async () => {
@@ -93,8 +93,8 @@ describe('mapPlaces', () => {
       { id: 'a', displayName: { text: 'A' }, formattedAddress: 'addr', location: { latitude: 1, longitude: 2 }, nationalPhoneNumber: '02 1234', regularOpeningHours: { openNow: true }, rating: 4.5 },
       { id: 'b', displayName: { text: 'B' }, location: { latitude: 3, longitude: 4 } },
     ] })
-    expect(out[0]).toEqual({ placeId: 'a', name: 'A', address: 'addr', lat: 1, lng: 2, phone: '02 1234', rating: 4.5, openNow: true })
-    expect(out[1]).toEqual({ placeId: 'b', name: 'B', address: '', lat: 3, lng: 4, phone: null, rating: null, openNow: null })
+    expect(out[0]).toEqual({ placeId: 'a', name: 'A', address: 'addr', lat: 1, lng: 2, phone: '02 1234', rating: 4.5, openNow: true, ratingCount: null, photoName: null })
+    expect(out[1]).toEqual({ placeId: 'b', name: 'B', address: '', lat: 3, lng: 4, phone: null, rating: null, openNow: null, ratingCount: null, photoName: null })
   })
   it('handles empty', () => { expect(mapPlaces({})).toEqual([]); expect(mapPlaces(null)).toEqual([]) })
 })
@@ -153,5 +153,51 @@ describe('saveNearbyShop', () => {
     await db.table('shops').update(a, { deletedAt: 'x' })
     expect(await saveNearbyShop(db, 'u1', cand)).toBe(a)
     expect(((await db.table('shops').get(a)) as any).deletedAt).toBeNull()
+  })
+})
+
+describe('places extras', () => {
+  it('maps rating count, current open-now and a valid first photo name', async () => {
+    const { mapPlaces } = await import('@/lib/places/map')
+    const [a, b] = mapPlaces({ places: [
+      { id: 'a', location: { latitude: 1, longitude: 2 }, userRatingCount: 142, currentOpeningHours: { openNow: false }, regularOpeningHours: { openNow: true },
+        photos: [{ name: 'places/abc/photos/xyz' }] },
+      { id: 'b', location: { latitude: 1, longitude: 2 }, photos: [{ name: '../../etc' }] },
+    ] })
+    expect(a).toMatchObject({ ratingCount: 142, openNow: false, photoName: 'places/abc/photos/xyz' })
+    expect(b.photoName).toBeNull()
+  })
+  it('distance and age labels', async () => {
+    const { distanceKm, distanceLabel, ageLabel } = await import('@/lib/places/map')
+    expect(distanceKm({ lat: 14.5, lng: 121 }, { lat: 14.5, lng: 121 })).toBe(0)
+    expect(distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 1 })).toBeCloseTo(111.19, 1)
+    expect(distanceLabel(0.85)).toBe('850 m away')
+    expect(distanceLabel(1.23)).toBe('1.2 km away')
+    const now = Date.parse('2026-11-16T12:00:00Z')
+    expect(ageLabel('2026-11-16T10:00:00Z', now)).toBe('2 hrs ago')
+    expect(ageLabel('2026-11-16T11:59:40Z', now)).toBe('just now')
+  })
+})
+
+describe('GET /api/places/photo', () => {
+  const preq = (qs: string) => new Request(`http://x/api/places/photo?${qs}`, { headers: { authorization: 'Bearer t' } })
+  it('401 without a user; 400 on a bad name; no Google call', async () => {
+    const { GET: PHOTO } = await import('@/app/api/places/photo/route')
+    user.mockResolvedValue(null)
+    expect((await PHOTO(preq('name=places/a/photos/b'))).status).toBe(401)
+    user.mockResolvedValue({ id: 'u1', email: 'a@b.c' })
+    expect((await PHOTO(preq('name=https://evil.example/x'))).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('proxies the image with the server key in a header, never the URL', async () => {
+    const { GET: PHOTO } = await import('@/app/api/places/photo/route')
+    fetchMock.mockResolvedValue(new Response('img', { headers: { 'content-type': 'image/jpeg' } }))
+    const res = await PHOTO(preq('name=places/a/photos/b'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/jpeg')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://places.googleapis.com/v1/places/a/photos/b/media?maxWidthPx=400')
+    expect(url).not.toContain('SECRETKEY')
+    expect(init.headers['X-Goog-Api-Key']).toBe('SECRETKEY')
   })
 })

@@ -2,11 +2,11 @@ import Dexie, { type Table } from 'dexie'
 
 export type SyncedTable =
   | 'vehicles' | 'odometer_readings' | 'service_rules' | 'service_events'
-  | 'service_items' | 'shops' | 'part_types' | 'attachments' | 'profiles'
+  | 'service_items' | 'shops' | 'part_types' | 'attachments' | 'profiles' | 'pre_trip_checks'
 
 export const SYNCED_TABLES: SyncedTable[] = [
   'vehicles', 'odometer_readings', 'service_rules', 'service_events',
-  'service_items', 'shops', 'part_types', 'attachments', 'profiles',
+  'service_items', 'shops', 'part_types', 'attachments', 'profiles', 'pre_trip_checks',
 ]
 
 export type OutboxEntry = {
@@ -46,5 +46,7 @@ export const openUserDb = (userId: string): TalaDb => {
     conflicts: '[table+id]',
     blobs: 'id',
   })
+  // v2: pre-trip checks; attachments indexed by parent for vehicle photos.
+  db.version(2).stores({ pre_trip_checks: 'id, vehicleId', attachments: 'id, parentId' })
   return db
 }

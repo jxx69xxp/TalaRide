@@ -63,7 +63,7 @@ test('offline service log survives reload, syncs online, and updates the schedul
 
   // Service worker must be active and the routes cached before going offline.
   await page.evaluate(() => navigator.serviceWorker.ready)
-  for (const path of ['/service/new', '/history', '/schedule']) {
+  for (const path of ['/service/new', '/service', '/schedule']) {
     await page.goto(path)
     await expect(page.locator('h1')).toBeVisible()
   }
@@ -74,17 +74,17 @@ test('offline service log survives reload, syncs online, and updates the schedul
   await page.goto('/service/new')
   await expect(page.getByLabel('Vehicle')).toHaveValue(/.+/)
   await context.setOffline(true)
-  await expect(page.getByRole('button', { name: 'Offline' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Offline/ })).toBeVisible()
   await page.getByLabel('Date').fill('2026-11-15')
   await page.getByLabel('Odometer (km)').fill('15000')
   await page.getByLabel('Part or service').selectOption({ label: 'Engine oil & filter' })
   await page.getByRole('button', { name: 'Save service' }).click()
-  await expect(page).toHaveURL(/\/history$/)
+  await expect(page).toHaveURL(/\/service$/)
 
   // Survives an offline reload, with a pending change.
   await page.reload()
-  await expect(page.getByText('2026-11-15')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Offline$/ })).toBeVisible()
+  await expect(page.getByText('Nov 15, 2026').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Offline/ })).toBeVisible()
   // The pill reads "Offline" while offline, so check the pending count in the Dexie outbox (brief: pending >= 1).
   const pending = () => page.evaluate((name) => new Promise<number>((res, rej) => {
     const open = indexedDB.open(name)
@@ -108,18 +108,18 @@ test('offline service log survives reload, syncs online, and updates the schedul
   } catch {
     console.log('FALLBACK: sync did not start on reconnect within 10s; tapping the pill')
     await expect.poll(async () => {
-      await page.getByRole('button', { name: /^Offline$|^\d+ pending|^Sync error|^Synced|^Not synced$/ }).click({ timeout: 1000 }).catch(() => {})
+      await page.getByRole('button', { name: /^Offline|^\d+ staged|^Sync error|^Synced|^Not synced/ }).click({ timeout: 1000 }).catch(() => {})
       return serverEvents()
     }, { timeout: 20_000 }).toBe(1)
   }
-  await expect(page.getByRole('button', { name: /^Synced \d/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('button', { name: /^Synced\./ })).toBeVisible({ timeout: 15_000 })
   expect(await pending()).toBe(0)
 
   const { data: rules } = await admin.from('service_rules').select('name').eq('owner_id', userId).ilike('name', '%oil%')
   expect(rules?.length).toBeGreaterThan(0)
 
-  // Schedule renders dates as ISO yyyy-mm-dd: 2026-11-15 + 6 months.
+  // The oil rule's card now shows the logged service as its previous log.
   await page.goto('/schedule')
-  const oil = page.locator('div', { hasText: /Change engine oil/ }).filter({ hasText: 'Next due:' }).last()
-  await expect(oil).toContainText('Next due: 2027-05-15')
+  const oil = page.locator('article', { hasText: /Change engine oil/ })
+  await expect(oil).toContainText('Nov 15, 2026 @ 15,000 km')
 })

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
+import { Icon } from '@/components/ui/Icon'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useUser, useUserDb } from '@/components/UserDbProvider'
 import { formatDistance } from '@/lib/domain/units'
@@ -14,8 +14,9 @@ import { getSupabase } from '@/lib/supabase/browser'
 import { fullPhoto } from '@/lib/sync/uploads'
 import { useVehicles } from '@/features/vehicles/shared'
 import { deleteServiceEvent } from '@/features/service/actions'
+import { CONDITIONS, php, Section, tag } from '@/features/service/ItemFields'
 
-const php = (n: number) => n.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })
+const conditionLabel = (c: string | null) => CONDITIONS.find(([v]) => v === c)?.[1]
 
 /** Receipt thumbnails from local blobs; tap opens the full image (local until uploaded, else a signed URL). */
 function Photos({ db, eventId }: { db: TalaDb; eventId: string }) {
@@ -54,13 +55,13 @@ function Photos({ db, eventId }: { db: TalaDb; eventId: string }) {
   }
 
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="font-semibold">Receipt photos</h2>
-      <div className="flex flex-wrap gap-2">
+    <Section icon="link" title="Documentation" tag={<span className={tag}>{atts.length} photo{atts.length > 1 ? 's' : ''}</span>}>
+      <div className="grid grid-cols-2 gap-3">
         {atts.map(({ a, local }, n) => (
           <button key={a.id} type="button" onClick={() => void open(a, local)} aria-label={`Open receipt photo ${n + 1}`}
-            className="flex size-24 items-center justify-center overflow-hidden rounded-card border border-border bg-surface text-sm text-muted">
-            {thumbs[a.id] ? <img src={thumbs[a.id]} alt="" className="size-full object-cover" /> : `Photo ${n + 1}`}
+            className="flex h-36 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-high text-sm text-muted shadow-sm">
+            {thumbs[a.id] ? <img src={thumbs[a.id]} alt="" className="size-full object-cover" />
+              : <span className="flex flex-col items-center gap-1"><Icon name="camera" className="size-6" />Photo {n + 1}{!local && <span className="text-xs">Tap to load</span>}</span>}
           </button>
         ))}
       </div>
@@ -71,7 +72,7 @@ function Photos({ db, eventId }: { db: TalaDb; eventId: string }) {
           <img src={full} alt="Receipt" className="min-h-0 flex-1 object-contain" />
         </div>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -92,7 +93,7 @@ function Detail() {
   }, [db, id])
 
   if (data === undefined || !vehicles) return <p className="text-muted">Loading…</p>
-  if (!data) return <EmptyState title="Service not found">It may have been deleted. <Link href="/history" className="text-primary">Back to history</Link></EmptyState>
+  if (!data) return <EmptyState title="Service not found">It may have been deleted. <Link href="/service" className="text-primary">Back to service history</Link></EmptyState>
   const { event: e, items, names, shop } = data
   const v = vehicles.find((x) => x.id === e.vehicleId)
   const unit = v?.unit ?? 'km'
@@ -102,7 +103,7 @@ function Detail() {
     setBusy(true)
     try {
       await deleteServiceEvent(db, user.id, e.id)
-      router.replace('/history')
+      router.replace('/service')
     } catch (err) {
       setBusy(false)
       window.alert(`Could not delete: ${(err as Error).message}`)
@@ -110,29 +111,77 @@ function Detail() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <Link href="/history" className="flex min-h-tap items-center text-primary">Back to history</Link>
-      <h1 className="text-xl font-semibold">{e.date} · <span className="capitalize">{e.category}</span></h1>
-      <Card className="flex flex-col gap-1">
-        <p>{v?.nickname ?? 'Vehicle'} · {formatDistance(e.odometerKm, unit)}</p>
-        <p className="text-sm text-muted">{shop ?? 'No shop'}</p>
-        <p className="text-sm">Labor {php(e.laborCost)} · Parts {php(e.partsCost)} · <span className="font-medium">Total {php(e.total)}</span></p>
-        {e.notes && <p className="text-sm">{e.notes}</p>}
-      </Card>
-      {items.map((i) => (
-        <Card key={i.id} className="flex flex-col gap-1">
-          <p className="font-medium">{names.get(i.partTypeId) ?? 'Item'} · {php(i.cost)}</p>
-          <p className="text-sm text-muted">
-            {[i.description, i.partReplaced ? 'Replaced' : 'Not replaced', i.partBrand, i.partNumber, i.partCondition].filter(Boolean).join(' · ')}
-          </p>
-          {!!(i.warrantyMonths || i.warrantyDistanceKm) && (
-            <p className="text-sm text-muted">Warranty {[i.warrantyMonths ? `${i.warrantyMonths} months` : '', i.warrantyDistanceKm ? formatDistance(i.warrantyDistanceKm, unit) : ''].filter(Boolean).join(' / ')}</p>
-          )}
-        </Card>
-      ))}
+    <div className="flex flex-col gap-4">
+      <Link href="/service" className="flex min-h-tap items-center gap-1 self-start text-sm font-semibold text-primary">
+        <Icon name="arrow_back" className="size-5" /> Back to service history
+      </Link>
+
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-sm">
+        <div aria-hidden className="pointer-events-none absolute -right-6 -top-8 size-36 rounded-full bg-accent/15 blur-2xl" />
+        <div className="relative">
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            {v?.plate && <span className="rounded-md border border-accent-border bg-accent-bg px-2 py-0.5 font-mono text-xs font-bold text-warn">{v.plate}</span>}
+            <span className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${e.category === 'repair' ? 'border-danger-border bg-danger-bg text-danger' : 'border-ok-border bg-ok-bg text-ok'}`}>{e.category}</span>
+          </div>
+          <h1 className="font-display text-[22px] font-bold tracking-tight">{e.date}</h1>
+          <p className="mt-0.5 text-[13px] text-muted">{v?.nickname ?? 'Vehicle'} · <span className="font-mono font-semibold text-text">{formatDistance(e.odometerKm, unit)}</span></p>
+          <p className="mt-1 flex items-center gap-1.5 text-[13px] text-muted"><Icon name="store" className="size-4 text-primary" />{shop ?? 'No shop recorded'}</p>
+        </div>
+      </section>
+
+      <Section icon="checklist" title="Items & Replaced Parts" tag={<span className={tag}>{items.length} recorded</span>}>
+        {items.map((i, n) => (
+          <div key={i.id} className="flex flex-col gap-2 rounded-xl border border-border bg-surface-low p-3.5 shadow-sm">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-surface-high px-1.5 py-0.5 font-mono text-[11px] font-bold">ITEM #{String(n + 1).padStart(2, '0')}</span>
+                  {i.ruleId && <span className="flex items-center gap-1 rounded border border-info-border bg-info-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-info"><Icon name="link" className="size-3.5" />On schedule</span>}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${i.partReplaced ? 'bg-accent-bg text-warn' : 'bg-surface-high text-muted'}`}>{i.partReplaced ? 'Replaced' : 'Not replaced'}</span>
+                </div>
+                <h3 className="font-display text-base font-bold">{names.get(i.partTypeId) ?? 'Item'}</h3>
+                {i.description && <p className="text-[13px] text-muted">{i.description}</p>}
+              </div>
+              <span className="shrink-0 font-mono text-[15px] font-bold">{php(i.cost)}</span>
+            </div>
+            {(i.partBrand || i.partNumber || i.partCondition) && (
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-surface p-2.5 text-[13px]">
+                {i.partBrand && <div className="col-span-2"><span className="block font-mono text-[11px] font-semibold uppercase text-muted">Brand & spec</span>{i.partBrand}</div>}
+                {i.partNumber && <div><span className="block font-mono text-[11px] font-semibold uppercase text-muted">Part number</span><span className="font-mono font-bold tracking-wider">{i.partNumber}</span></div>}
+                {i.partCondition && <div><span className="block font-mono text-[11px] font-semibold uppercase text-muted">Condition</span>{conditionLabel(i.partCondition)}</div>}
+              </div>
+            )}
+            {!!(i.warrantyMonths || i.warrantyDistanceKm) && (
+              <p className="flex items-center gap-1.5 text-[13px] text-ok"><Icon name="shield" className="size-4" />Warranty {[i.warrantyMonths ? `${i.warrantyMonths} months` : '', i.warrantyDistanceKm ? formatDistance(i.warrantyDistanceKm, unit) : ''].filter(Boolean).join(' / ')}</p>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section icon="receipt" title="Financial Breakdown" tag={<span className={tag}>PHP (₱)</span>}>
+        <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface-low p-3.5">
+          <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-2"><Icon name="build" className="size-[18px] text-muted" />Labor cost</span><span className="font-mono">{php(e.laborCost)}</span></div>
+          <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-2"><Icon name="storage" className="size-[18px] text-muted" />Parts subtotal</span><span className="font-mono">{php(e.partsCost)}</span></div>
+          <div className="my-1 h-px bg-border" />
+          <div className="flex items-center justify-between">
+            <span className="font-display text-base font-bold">Total cost</span>
+            <span className="font-mono text-[22px] font-extrabold text-primary">{php(e.total)}</span>
+          </div>
+        </div>
+      </Section>
+
       <Photos db={db} eventId={e.id} />
+
+      {e.notes && (
+        <Section icon="edit" title="Mechanic & Shop Notes">
+          <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{e.notes}</p>
+        </Section>
+      )}
+
       <div className="flex gap-2">
-        <Link href={`/service/new?id=${e.id}`} className="flex min-h-tap flex-1 items-center justify-center rounded-card border border-border bg-surface px-4 font-medium">Edit</Link>
+        <Link href={`/service/new?id=${e.id}`} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 font-semibold text-primary-text shadow-sm">
+          <Icon name="edit" className="size-5" />Edit
+        </Link>
         <Button variant="danger" className="flex-1" disabled={busy} onClick={() => void remove()}>Delete</Button>
       </div>
     </div>

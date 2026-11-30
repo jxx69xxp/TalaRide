@@ -55,7 +55,9 @@ export const migrateLocalData = async (from: TalaDb, to: TalaDb, toOwnerId: stri
   await to.transaction('rw', [...tables.map((t) => to.table(t)), to.outbox, to.blobs], async () => {
     for (const [t, list] of rows) {
       for (const r of list) {
-        const row = { ...fix(r), id: remap.get(r.id) ?? r.id, ownerId: toOwnerId, version: 0, lastOpId: null }
+        const row: Record<string, unknown> & { id: string } = { ...fix(r), id: remap.get(r.id) ?? r.id, ownerId: toOwnerId, version: 0, lastOpId: null }
+        // Storage objects live at {owner}/{attachment id}; uploads use the new owner, so the stored path must too.
+        if (t === 'attachments') row.storagePath = `${toOwnerId}/${row.id}`
         if (await to.table(t).get(row.id)) continue
         await to.table(t).put(row)
         await to.outbox.add({ table: t, id: row.id, opId: crypto.randomUUID(), payload: row, baseVersion: 0, attempts: 0 })

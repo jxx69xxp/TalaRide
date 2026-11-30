@@ -60,7 +60,7 @@ export function ReminderPrefs() {
       <Field label={`Remind me this many ${form.defaultUnit} ahead`} type="number" inputMode="numeric" min={0} value={form.leadDistance} onChange={(e) => set({ leadDistance: e.target.value })} />
       <label className="flex flex-col gap-1 text-sm font-medium">
         Distance unit
-        <select value={form.defaultUnit} onChange={(e) => set({ defaultUnit: e.target.value as Unit })} className="min-h-tap rounded-card border border-border bg-surface px-3 text-text">
+        <select value={form.defaultUnit} onChange={(e) => set({ defaultUnit: e.target.value as Unit })} className="min-h-12 rounded-xl border border-border-strong bg-surface px-3.5 text-text shadow-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/25">
           <option value="km">Kilometres (km)</option>
           <option value="mi">Miles (mi)</option>
         </select>

@@ -1,10 +1,10 @@
 // Hand-written service worker. Bump VERSION to invalidate old caches.
-const VERSION = 'v11'
+const VERSION = 'v12'
 const CACHE = `talaride-${VERSION}`
 const NAV_TIMEOUT_MS = 3000
 // Every static app route. Pages use no dynamic segments (search params instead), so each later task
 // that adds a page MUST append its route here, or it won't be available offline.
-const ROUTES = ['/', '/sign-in', '/settings', '/conflicts', '/vehicles', '/vehicles/new', '/vehicles/edit', '/mileage', '/service/new', '/service/detail', '/history', '/parts', '/parts/detail', '/schedule', '/shops', '/shops/new', '/shops/detail', '/nearby']
+const ROUTES = ['/', '/sign-in', '/settings', '/conflicts', '/vehicles', '/vehicles/new', '/vehicles/edit', '/mileage', '/checklist', '/service', '/service/new', '/service/detail', '/history', '/parts', '/parts/detail', '/schedule', '/shops', '/shops/new', '/shops/detail', '/nearby']
 const SHELL = [...ROUTES, '/manifest.webmanifest']
 
 const OFFLINE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="font-family:system-ui;padding:2rem"><h1>You're offline</h1><p>You're offline and this page hasn't been saved yet.</p></body>`

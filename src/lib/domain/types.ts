@@ -1,6 +1,8 @@
 import type { Unit } from './units'
 
 export type Powertrain = 'gas' | 'diesel' | 'hybrid' | 'phev' | 'ev'
+/** null/undefined = car. */
+export type BodyType = 'car' | 'suv' | 'pickup' | 'motorcycle'
 
 /** Columns shared by every synced row. */
 export interface SyncedRow {
@@ -31,6 +33,7 @@ export interface Vehicle extends SyncedRow {
   year: number | null
   variant: string
   powertrain: Powertrain
+  bodyType?: BodyType | null
   plate: string
   vin: string
   unit: Unit
@@ -97,6 +100,14 @@ export interface Shop extends SyncedRow {
   lat: number | null
   lng: number | null
   googlePlaceId?: string | null
+  notes: string
+}
+
+/** One BLOWBAGETS walk-around; items maps a BLOWBAGETS key to checked. */
+export interface PreTripCheck extends SyncedRow {
+  vehicleId: string
+  checkedOn: string
+  items: Record<string, boolean>
   notes: string
 }
 
