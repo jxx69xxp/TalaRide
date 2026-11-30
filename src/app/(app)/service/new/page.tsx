@@ -297,7 +297,7 @@ function NewService() {
             <div>
               <div className="font-display text-base font-bold">Total cost</div>
               <button type="button" onClick={() => setShowOverride((x) => !x)} aria-expanded={showOverride}
-                className="mt-0.5 flex min-h-8 items-center gap-1 font-mono text-[11px] font-bold text-primary underline">
+                className="mt-0.5 flex min-h-tap items-center gap-1 font-mono text-[11px] font-bold text-primary underline">
                 <Icon name="tune" className="size-3.5" />Manual override
               </button>
             </div>
@@ -323,7 +323,7 @@ function NewService() {
                 <div className="relative flex w-full items-center justify-between">
                   <span className="rounded bg-inverse/70 px-1.5 py-0.5 font-mono text-[10px] text-inverse-text">{kb(photos[n].size)}</span>
                   <button type="button" onClick={() => setPhotos((ps) => ps.filter((_, i) => i !== n))}
-                    className="flex size-8 items-center justify-center rounded bg-inverse/70 text-inverse-text">
+                    className="flex size-11 items-center justify-center rounded bg-inverse/70 text-inverse-text">
                     <Icon name="close" label={`Remove photo ${n + 1}`} className="size-4" />
                   </button>
                 </div>

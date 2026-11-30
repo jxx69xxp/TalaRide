@@ -15,6 +15,7 @@ export const uploadPendingBlobs = async (
     if (row.uploaded || !(row.blob instanceof Blob)) continue
     const att: any = await db.table('attachments').get(row.id)
     if (!att || !(att.version > 0)) continue
+    if (att.deletedAt) { await db.blobs.delete(row.id); continue } // replaced/removed photo: never upload
     try {
       await upload(`${att.ownerId}/${row.id}`, row.blob)
     } catch {

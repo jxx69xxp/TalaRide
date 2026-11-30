@@ -1,5 +1,5 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Icon } from '@/components/ui/Icon'
@@ -40,9 +40,11 @@ const dueAt = (due: DueResult, unit: Unit) =>
 
 function VehiclePicker({ vehicle, vehicles, choose }: { vehicle: Vehicle; vehicles: Vehicle[]; choose: (id: string) => void }) {
   const [open, setOpen] = useState(false)
+  const listId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   return (
-    <div className="relative">
-      <button type="button" aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((o) => !o)}
+    <div className="relative" onKeyDown={(e) => { if (e.key === 'Escape' && open) { setOpen(false); trigger.current?.focus() } }}>
+      <button ref={trigger} type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between gap-2 rounded-2xl border border-border bg-surface p-4 text-left shadow-sm transition active:scale-[0.99]">
         <span className="flex min-w-0 items-center gap-3">
           <VehicleThumb vehicle={vehicle} />
@@ -62,11 +64,11 @@ function VehiclePicker({ vehicle, vehicles, choose }: { vehicle: Vehicle; vehicl
         </span>
       </button>
       {open && (
-        <div role="listbox" aria-label="Choose vehicle" className="absolute inset-x-0 top-full z-30 mt-2 flex flex-col gap-1 rounded-2xl border border-border bg-surface p-2 shadow-xl">
+        <div id={listId} aria-label="Choose vehicle" className="absolute inset-x-0 top-full z-30 mt-2 flex flex-col gap-1 rounded-2xl border border-border bg-surface p-2 shadow-xl">
           {vehicles.map((v) => {
             const on = v.id === vehicle.id
             return (
-              <button key={v.id} type="button" role="option" aria-selected={on} onClick={() => { choose(v.id); setOpen(false) }}
+              <button key={v.id} type="button" aria-current={on || undefined} onClick={() => { choose(v.id); setOpen(false) }}
                 className={`flex min-h-tap items-center gap-3 rounded-xl p-3 text-left ${on ? 'border border-accent-border bg-accent-bg' : ''}`}>
                 <Icon name={on ? 'check_circle' : 'car'} className={`size-5 ${on ? 'text-primary' : 'text-muted'}`} />
                 <span className="flex flex-col">

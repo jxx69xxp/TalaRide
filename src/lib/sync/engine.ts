@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { TalaDb } from '@/lib/local/db'
 import { toSnake } from './case'
 import { ChangeRejected, isRejection, pushOutbox, type ApplyFn } from './push'
-import { pullAll, type FetchSince } from './pull'
+import { pullAll, TableMissing, type FetchSince } from './pull'
 import { uploadPendingBlobs } from './uploads'
 
 const PAGE = 1000
@@ -29,7 +29,7 @@ export const supabaseFetchSince = (supabase: SupabaseClient): FetchSince => asyn
     let q = supabase.from(table).select('*')
     if (cursor) q = q.gte('updated_at', cursor)
     const { data, error } = await q.order('updated_at').order('id').range(from, from + PAGE - 1)
-    if (error) throw new Error(error.message)
+    if (error) throw ['PGRST205', '42P01'].includes(error.code) ? new TableMissing(error.message) : new Error(error.message)
     out.push(...data)
     if (data.length < PAGE) return out
   }

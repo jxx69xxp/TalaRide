@@ -4,6 +4,9 @@ import { toCamel } from './case'
 /** Server rows (snake_case) with `updated_at >= cursor`, ordered by updated_at; all rows when cursor is null. */
 export type FetchSince = (table: SyncedTable, cursor: string | null) => Promise<any[]>
 
+/** The table is not on the server yet (client deployed before its migration): skip it, keep its cursor. */
+export class TableMissing extends Error {}
+
 export const pullAll = async (db: TalaDb, fetchSince: FetchSince, stopped: () => boolean = () => false): Promise<number> => {
   let applied = 0
   for (const table of SYNCED_TABLES) {
@@ -11,7 +14,13 @@ export const pullAll = async (db: TalaDb, fetchSince: FetchSince, stopped: () =>
     const key = `cursor:${table}`
     const cursor = ((await db.meta.get(key))?.v as string | undefined) ?? null
     // ponytail: >= cursor + dedupe; commit-order skew ignored for single user
-    const rows = await fetchSince(table, cursor)
+    let rows: any[]
+    try {
+      rows = await fetchSince(table, cursor)
+    } catch (err) {
+      if (err instanceof TableMissing) continue
+      throw err
+    }
     if (stopped()) break
     if (!rows.length) continue
     await db.transaction('rw', [db.table(table), db.outbox, db.conflicts, db.meta], async () => {

@@ -34,6 +34,15 @@ describe('uploadPendingBlobs', () => {
     expect(((await db.blobs.get('unsynced')) as any).uploaded).toBeUndefined()
   })
 
+  it('skips and removes blobs whose attachment was soft-deleted', async () => {
+    await db.table('attachments').put({ id: 'gone', ownerId: 'u1', version: 2, deletedAt: '2026-01-01T00:00:00Z' })
+    await db.blobs.put({ id: 'gone', blob: new Blob(['full']) })
+    const upload = vi.fn().mockResolvedValue(undefined)
+    await uploadPendingBlobs(db, upload, async () => new Blob(['t']))
+    expect(upload.mock.calls.map((c) => c[0])).toEqual(['u1/synced'])
+    expect(await db.blobs.get('gone')).toBeUndefined()
+  })
+
   it('keeps the blob for retry when upload fails', async () => {
     const full = 4
     await uploadPendingBlobs(db, vi.fn().mockRejectedValue(new Error('offline')), async () => new Blob(['t']))

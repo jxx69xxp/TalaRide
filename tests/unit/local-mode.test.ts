@@ -23,7 +23,8 @@ describe('migrateLocalData', () => {
     const rules = templateFor('gas').map((r) => ({ ...r, include: true }))
     const vehicleId = await createVehicleWithSchedule(from, LOCAL, { ...base, rules })
     await saveRow(from, 'profiles', { id: LOCAL, timezone: 'Asia/Manila' }, LOCAL)
-    const localRows = (await Promise.all(['vehicles', 'odometer_readings', 'part_types', 'service_rules']
+    await saveRow(from, 'pre_trip_checks', { vehicleId } as any, LOCAL)
+    const localRows = (await Promise.all(['vehicles', 'odometer_readings', 'part_types', 'service_rules', 'pre_trip_checks']
       .map((t) => from.table(t).count()))).reduce((a, b) => a + b, 0)
 
     const copied = await migrateLocalData(from, to, ACCOUNT)
@@ -31,6 +32,10 @@ describe('migrateLocalData', () => {
     expect(copied).toBe(localRows)
     expect(await to.outbox.count()).toBe(copied)
     expect(await to.table('profiles').count()).toBe(0)
+    const copiedChecks = await to.table('pre_trip_checks').toArray()
+    expect(copiedChecks).toHaveLength(1)
+    expect(copiedChecks[0].ownerId).toBe(ACCOUNT)
+    expect((await to.outbox.toArray()).some((o) => o.table === 'pre_trip_checks' && o.id === copiedChecks[0].id)).toBe(true)
     const oil = (await to.table('part_types').toArray()).find((p) => p.name === 'Engine oil & filter')
     expect(oil.id).toBe(await stableId(ACCOUNT, 'engine oil & filter'))
     const toRules = await to.table('service_rules').where('vehicleId').equals(vehicleId).toArray()

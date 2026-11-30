@@ -115,7 +115,7 @@ export function ItemFields({ item, index, errors, scheduleTypes, otherTypes, uni
             const on = item.condition === v
             return (
               <button key={v} type="button" role="radio" aria-checked={on} onClick={() => onChange({ condition: on ? '' : v })}
-                className={`min-h-9 rounded font-mono text-[11px] ${on ? 'bg-primary font-bold text-primary-text shadow-sm' : 'font-medium text-muted'}`}>{l}</button>
+                className={`min-h-tap rounded font-mono text-[11px] ${on ? 'bg-primary font-bold text-primary-text shadow-sm' : 'font-medium text-muted'}`}>{l}</button>
             )
           })}
         </div>

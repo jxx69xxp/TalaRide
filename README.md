@@ -47,6 +47,10 @@ Add and verify a sender domain in Resend (DNS records), create an API key (`RESE
 
 ## Vercel deploy
 
+**Release order: run `npx supabase db push` first, then deploy the client.** The new client syncs `pre_trip_checks`, which the old `apply_change` rejects (migration `0006` adds it). The client tolerates a lag (a rejected row is parked, a missing table is skipped on pull), but those changes will not sync until the migration is applied.
+
+**Google Cloud:** set a daily quota cap for the Places API (including Place Photos) under APIs & Services > Quotas, because `/api/places` and the photo proxy bill per request.
+
 Import the repo, then set these environment variables (Production). Server-only ones must never use the `NEXT_PUBLIC_` prefix:
 
 | Variable | Scope |

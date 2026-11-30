@@ -123,13 +123,13 @@ export default function Shops() {
 
   const center = last?.center ?? pt
   const byPlace = useMemo(() => new Map((saved?.shops ?? []).filter((s) => s.googlePlaceId).map((s) => [s.googlePlaceId!, s])), [saved])
+  const showOpen = live && online // open-now from an old search would mislead
   const results = useMemo(() => {
     const rs = [...(last?.results ?? [])]
     if (center) rs.sort((a, b) => distanceKm(center, a) - distanceKm(center, b))
-    return view === 'open' ? rs.filter((r) => r.openNow) : rs
-  }, [last, center, view])
+    return view === 'open' && showOpen ? rs.filter((r) => r.openNow) : rs
+  }, [last, center, view, showOpen])
   const scrollTo = useCallback((placeId: string) => document.getElementById(`shop-${placeId}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }), [])
-  const showOpen = live && online // open-now from an old search would mislead
 
   return (
     <div className="flex flex-col gap-4">
@@ -144,7 +144,7 @@ export default function Shops() {
           <span className="flex shrink-0 items-center gap-1">
             <span className="rounded-full bg-surface px-2 py-0.5 font-mono text-[10px] font-semibold text-warn">{last.results.length} shops cached</span>
             <button type="button" onClick={() => void search(q)} disabled={busy || !online} aria-label="Refresh results"
-              className="flex size-9 items-center justify-center rounded-lg text-primary disabled:opacity-40">
+              className="flex size-11 items-center justify-center rounded-lg text-primary disabled:opacity-40">
               <Icon name="sync" className={`size-4 ${busy ? 'animate-spin' : ''}`} />
             </button>
           </span>
@@ -175,7 +175,7 @@ export default function Shops() {
             <div role="group" aria-label="View" className="flex shrink-0 items-center rounded-lg bg-surface-high p-0.5 shadow-sm">
               {(['map', 'list'] as const).map((m) => (
                 <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-                  className={`flex min-h-9 items-center gap-1 rounded-md px-2.5 font-display text-xs ${mode === m ? 'bg-primary text-primary-text' : 'text-muted'}`}>
+                  className={`flex min-h-tap items-center gap-1 rounded-md px-2.5 font-display text-xs ${mode === m ? 'bg-primary text-primary-text' : 'text-muted'}`}>
                   <Icon name={m === 'map' ? 'map' : 'list'} className="size-3.5" />{m === 'map' ? 'Map' : 'List'}
                 </button>
               ))}
@@ -186,13 +186,13 @@ export default function Shops() {
 
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none]">
         {CHIPS.map((c) => (
-          <button key={c.id} type="button" aria-pressed={view === c.id} onClick={() => pickChip(c)} disabled={busy && view !== c.id}
-            className={`flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 font-display text-xs shadow-sm transition ${view === c.id ? 'bg-inverse text-inverse-text' : 'border border-border bg-surface text-muted'}`}>
+          <button key={c.id} type="button" aria-pressed={view === c.id} onClick={() => pickChip(c)} disabled={(busy && view !== c.id) || (c.id === 'open' && !online)}
+            className={`flex min-h-tap shrink-0 items-center gap-1 rounded-full px-3.5 font-display text-xs shadow-sm transition ${view === c.id ? 'bg-inverse text-inverse-text' : 'border border-border bg-surface text-muted'}`}>
             {c.icon && <Icon name={c.icon} className="size-3.5" />}{c.label}{c.id === 'all' && last ? ` (${last.results.length})` : ''}
           </button>
         ))}
         <button type="button" aria-pressed={view === 'saved'} onClick={() => pickChip({ id: 'saved' })}
-          className={`flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 font-display text-xs shadow-sm ${view === 'saved' ? 'bg-inverse text-inverse-text' : 'border border-border bg-surface text-muted'}`}>
+          className={`flex min-h-tap shrink-0 items-center gap-1 rounded-full px-3.5 font-display text-xs shadow-sm ${view === 'saved' ? 'bg-inverse text-inverse-text' : 'border border-border bg-surface text-muted'}`}>
           <Icon name="bookmark" className="size-3.5" />My Shops{saved ? ` (${saved.shops.length})` : ''}
         </button>
       </div>

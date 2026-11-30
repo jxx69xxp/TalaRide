@@ -13,15 +13,23 @@ export const vehiclePhoto = async (db: TalaDb, vehicleId: string): Promise<Attac
     .filter((a) => a.parentType === 'vehicle' && !a.deletedAt)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
 
+const UPLOADABLE = /^image\/(jpeg|png|webp|heic)$/
+
 /** Replace the vehicle photo. Compressed before the transaction (canvas work would close a Dexie transaction). */
 export const setVehiclePhoto = async (db: TalaDb, ownerId: string, vehicleId: string, file: Blob): Promise<string> => {
-  const blob = await compressImage(file).catch(() => file)
+  const blob = await compressImage(file).catch(() => {
+    if (!UPLOADABLE.test(file.type)) throw new Error('Use a JPG, PNG or WebP photo')
+    return file
+  })
   const id = crypto.randomUUID()
   await db.transaction('rw', [db.table('attachments'), db.outbox, db.blobs], async () => {
     const now = new Date().toISOString()
     const old = ((await db.table('attachments').where('parentId').equals(vehicleId).toArray()) as Attachment[])
       .filter((a) => a.parentType === 'vehicle' && !a.deletedAt)
-    for (const a of old) await saveRow<Attachment>(db, 'attachments', { id: a.id, deletedAt: now }, ownerId)
+    for (const a of old) {
+      await saveRow<Attachment>(db, 'attachments', { id: a.id, deletedAt: now }, ownerId)
+      await db.blobs.delete(a.id)
+    }
     await saveRow<Attachment>(db, 'attachments', {
       id, parentType: 'vehicle', parentId: vehicleId, storagePath: `${ownerId}/${id}`, mime: blob.type, sizeBytes: blob.size,
     }, ownerId)
@@ -32,9 +40,12 @@ export const setVehiclePhoto = async (db: TalaDb, ownerId: string, vehicleId: st
 }
 
 export const removeVehiclePhoto = async (db: TalaDb, ownerId: string, vehicleId: string): Promise<void> => {
-  const a = await vehiclePhoto(db, vehicleId)
-  if (!a) return
-  await saveRow<Attachment>(db, 'attachments', { id: a.id, deletedAt: new Date().toISOString() }, ownerId)
+  await db.transaction('rw', [db.table('attachments'), db.outbox, db.blobs], async () => {
+    const a = await vehiclePhoto(db, vehicleId)
+    if (!a) return
+    await saveRow<Attachment>(db, 'attachments', { id: a.id, deletedAt: new Date().toISOString() }, ownerId)
+    await db.blobs.delete(a.id)
+  })
   requestSync()
 }
 

@@ -4,11 +4,11 @@ import type { HistoryRow } from './queries'
 const HEADER = ['Date', 'Odometer', 'Unit', 'Category', 'Shop', 'Item', 'Part type', 'Brand', 'Part number', 'Condition',
   'Item cost', 'Labor', 'Event total', 'Notes']
 
-/** RFC 4180 cell: quote when it holds a comma, quote, or line break; double inner quotes. Leading = + - @ are prefixed
+/** RFC 4180 cell: quote when it holds a comma, quote, or line break; double inner quotes. Leading (after whitespace) = + - @, or a leading tab/CR, are prefixed
  *  with ' so a spreadsheet never runs a cell as a formula. */
 export const csvCell = (v: unknown): string => {
   let s = v == null ? '' : String(v)
-  if (/^[=+\-@]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`
+  if (/^[\s]*[=+\-@]|^[\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

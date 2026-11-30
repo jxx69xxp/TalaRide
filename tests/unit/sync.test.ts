@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
 import { openUserDb, saveRow, type TalaDb } from '@/lib/local/repo'
 import { pushOutbox, ChangeRejected, isRejection, type ApplyFn } from '@/lib/sync/push'
-import { pullAll, type FetchSince } from '@/lib/sync/pull'
+import { pullAll, TableMissing, type FetchSince } from '@/lib/sync/pull'
 import { resolveConflict } from '@/lib/sync/conflicts'
 import { toCamel, toSnake } from '@/lib/sync/case'
 
@@ -144,6 +144,19 @@ describe('pushOutbox', () => {
     expect(ob[1].attempts).toBe(0)
   })
 
+  it('old server rejecting pre_trip_checks ("table not allowed") parks it and later entries still push', async () => {
+    const chk = await saveRow<any>(db, 'pre_trip_checks', { vehicleId: 'v1' } as any, 'u1')
+    const shop = await saveRow<any>(db, 'shops', { name: 'After' }, 'u1')
+    const apply: ApplyFn = async (t, row: any) => {
+      if (t === 'pre_trip_checks') throw new ChangeRejected('apply_change: table not allowed', 'P0001')
+      return { status: 'applied', row: serverRow(row.id, 1) }
+    }
+    expect(await pushOutbox(db, apply)).toEqual({ pushed: 1, conflicts: 1, failed: 0 })
+    expect(await db.outbox.count()).toBe(0)
+    expect(await db.conflicts.get(['pre_trip_checks', chk.id])).toBeTruthy()
+    expect((await db.table('shops').get(shop.id)).version).toBe(1)
+  })
+
   it('ChangeRejected: conflict with theirs null and error, flagged, entries removed, keeps draining', async () => {
     const bad = await saveRow<any>(db, 'part_types', { name: 'Dup' }, 'u1')
     await saveRow<any>(db, 'part_types', { id: bad.id, name: 'Dup2' }, 'u1')
@@ -186,6 +199,17 @@ describe('pullAll', () => {
     const local = await db.table('vehicles').get(v.id)
     expect(local.nickname).toBe('Local')
     expect(local.version).toBe(0)
+  })
+
+  it('a table missing on the server is skipped (cursor kept); other tables still pull', async () => {
+    await db.meta.put({ k: 'cursor:pre_trip_checks', v: 'c0' })
+    const fetch: FetchSince = async (table) => {
+      if (table === 'pre_trip_checks') throw new TableMissing('no table')
+      return table === 'vehicles' ? [serverRow('v1', 1, { nickname: 'V' })] : []
+    }
+    expect(await pullAll(db, fetch)).toBe(1)
+    expect((await db.meta.get('cursor:pre_trip_checks'))?.v).toBe('c0')
+    await expect(pullAll(db, async () => { throw new Error('boom') })).rejects.toThrow('boom')
   })
 
   it('pulled tombstone: local deletedAt set', async () => {

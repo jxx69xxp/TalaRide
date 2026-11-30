@@ -31,30 +31,41 @@ export function LiveMap({ center, results, onPick, className = '' }: {
   const pick = useRef(onPick)
   useEffect(() => { pick.current = onPick }, [onPick])
 
+  // One google.maps.Map for the component's lifetime; props only move the center and swap the markers.
+  type Gm = { setMap: (m: null) => void }
+  const mapRef = useRef<any>(null) // eslint-disable-line @typescript-eslint/no-explicit-any
+  const markers = useRef<Gm[]>([])
+  const clear = () => { markers.current.forEach((m) => m.setMap(null)); markers.current = [] }
+
   useEffect(() => {
     if (!KEY || !el.current) return
-    let markers: { setMap: (m: null) => void }[] = []
     let cancelled = false
     loadMaps(KEY).then((maps) => {
       if (cancelled || !el.current) return
       const start = center ?? (results[0] && { lat: results[0].lat, lng: results[0].lng }) ?? { lat: 14.5995, lng: 120.9842 }
-      const map = new maps.Map(el.current, { center: start, zoom: 14, disableDefaultUI: true, zoomControl: true, clickableIcons: false })
+      mapRef.current ??= new maps.Map(el.current, { center: start, zoom: 14, disableDefaultUI: true, zoomControl: true, clickableIcons: false })
+      const map = mapRef.current
+      map.setCenter(start)
+      clear()
+      const css = getComputedStyle(document.documentElement)
       const bounds = new maps.LatLngBounds()
       if (center) {
-        markers.push(new maps.Marker({ map, position: center, title: 'You',
-          icon: { path: maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#b45309', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 } }))
+        markers.current.push(new maps.Marker({ map, position: center, title: 'You',
+          icon: { path: maps.SymbolPath.CIRCLE, scale: 8, fillColor: css.getPropertyValue('--primary').trim(), fillOpacity: 1,
+            strokeColor: css.getPropertyValue('--surface').trim(), strokeWeight: 2 } }))
         bounds.extend(center)
       }
       for (const r of results) {
         const m = new maps.Marker({ map, position: { lat: r.lat, lng: r.lng }, title: r.name, label: r.name.slice(0, 1).toUpperCase() })
         m.addListener('click', () => pick.current(r.placeId))
-        markers.push(m)
+        markers.current.push(m)
         bounds.extend({ lat: r.lat, lng: r.lng })
       }
       if (results.length) map.fitBounds(bounds, 40)
     }).catch(() => !cancelled && setFailed(true))
-    return () => { cancelled = true; markers.forEach((m) => m.setMap(null)); markers = [] }
+    return () => { cancelled = true }
   }, [center, results])
+  useEffect(() => clear, [])
 
   if (KEY && !failed) return <div ref={el} role="region" aria-label="Map of nearby shops" className={className} />
   if (!EMBED_KEY) return null

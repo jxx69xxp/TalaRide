@@ -40,7 +40,7 @@ function Photo({ vehicle }: { vehicle: Vehicle }) {
       </button>
       {url && (
         <button type="button" onClick={() => { if (window.confirm('Remove this photo?')) void removeVehiclePhoto(db, user.id, vehicle.id) }}
-          className="absolute right-0 top-0 flex size-8 items-center justify-center text-inverse-text" aria-label={`Remove photo of ${vehicle.nickname}`}>
+          className="absolute right-0 top-0 flex size-11 items-center justify-center text-inverse-text" aria-label={`Remove photo of ${vehicle.nickname}`}>
           <span className="flex size-6 items-center justify-center rounded bg-inverse/60"><Icon name="close" className="size-3.5" /></span>
         </button>
       )}
